@@ -262,7 +262,8 @@ After seeing the restyled PDF and email, the user doesn't like the routing-slip 
 - **Not Haiku:** it's 20× cheaper, but it uses supporting material poorly and lets internal wording through. At about 2 cents a draft, saving 1.7 cents isn't worth it.
 - **What would make me move up to Opus:** long or contradictory supporting material, where Sonnet starts missing facts, or salespeople regularly rewriting Sonnet's drafts. Track this through regenerate and edit counts per proposal.
 - **Caveat:** 2 repeats × 4 inputs is a small sample, indicative only.
-- **Pending: the user's decision.** The app still runs Opus 5.6 medium until it's switched (`CLAUDE_MODEL` in Vercel).
+- **Decided (user, 28 Dec): Sonnet 5.6 at medium.** Switched in Vercel and `.env.local`. Confirmed live on KT-0013: `claude-sonnet-5-6`, medium, 7.6 s, 2,367 in / 1,183 out tokens (about $0.017).
+- **Effect on reuse:** the model is part of the draft fingerprint, so drafts written by Opus earlier are not reused for Sonnet. A changed model always produces a fresh draft.
 
 ## Week 2 pod retro applied to Week 3 (28 Dec)
 The retro lessons are now in the master playbook (section 9, "Week 2 pod retro"). Four gaps found in this app and fixed:
