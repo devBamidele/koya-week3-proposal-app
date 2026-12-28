@@ -317,3 +317,14 @@ The retro lessons are now in the master playbook (section 9, "Week 2 pod retro")
 4. **Why not Opus:** no better here, twice the price, slower, and it needs client data kept for 30 days.
 5. **Why not Haiku:** cheapest, but it ignored most of the call notes and let internal wording reach the client ("sections copied from our call notes"). Saving 1.7 cents isn't worth a weaker proposal.
 6. **Limits:** a small sample, so a direction, not proof. **I'd move up to Opus** if salespeople keep rewriting drafts or the documents get long and contradictory. The app logs every rewrite, so that's measurable. Switching is one setting.
+
+## Where we stopped (28 Dec, evening)
+
+Done: app built and live, tests 1–7 run live, model trial (Sonnet 5.6 medium chosen), retro fixes, gallery redesign deployed (commit 01ab6b5).
+
+Next, in order:
+1. Send one real email in the new design and check it in Gmail and on a phone.
+2. Test evidence table, filled from real runs (first failures and fixes are logged above).
+3. One-pager (PDF/DOC), reflection, video outline.
+4. Search all docs for `_HERE`, `TODO`, `PASTE_`; open the link in a private window and on a phone.
+Open question: rebuild the old-design PDFs for KT-0002 to KT-0009, or just use fresh proposals in the demo.
