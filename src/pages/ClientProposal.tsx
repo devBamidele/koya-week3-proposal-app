@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { longDate, commitmentOf } from '../lib/format';
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 import { Download } from '../ui/Icons';
 import { Prose } from './ProposalPage';
 
@@ -69,6 +71,11 @@ export function ClientProposal() {
         <div className="terms">
           <div><span className="label">Estimated price</span><span className="fig">{price}</span></div>
           <div><span className="label">Timeline</span><span className="fig">{time}</span></div>
+          {doc.issued && (
+            <span className="stamp" aria-label={`Approved for issue on ${longDate(doc.issued)}`}>
+              Approved for issue <span className="typed">{shortDate(doc.issued)}</span>
+            </span>
+          )}
         </div>
         {doc.pdfUrl && (
           <div className="actions">

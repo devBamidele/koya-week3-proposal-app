@@ -208,3 +208,12 @@ Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission fo
 - Two simultaneous sends: one email (the other got "being sent right now").
 - Resend: delivered to `delivered@resend.dev` (Resend's test inbox).
 - The client link opens; a tampered link gets 404.
+| L4 | KT-0003 PDF (first run with the new look): the approval stamp on the box's bottom edge covered the last line of the timeline | The box's bottom padding was smaller than half the stamp's height | 18 pt more room at the bottom of the box; re-rendered from KT-0003's stored text to confirm |
+
+### Email and PDF restyled to match the app (28 Dec, user request)
+The client receives the approved copy, so all three client-facing pieces use the app's "approved" paper and stamp:
+- **Client page, PDF and email** share the same parts: a masthead with the KT reference in typed type, the title, and price and timeline in a ruled box on the approved mint stock, with the violet "Approved for issue" stamp and its date.
+- **The email keeps the client email template word for word.** The price, timeline and button come right after the opening line (key facts first). It uses email-safe tables, with web fonts falling back to Arial, Courier New and Georgia, and has a plain-text part and a hidden preview line.
+- **The email's narrow-screen stacking rule is written but not yet seen on a phone.**
+- **There is only one email.** Approvers work from the in-app queue (no approver email), as decided.
+- **Live check, KT-0003:** the restyled email was delivered by Resend; its HTML was fetched back from Resend and viewed.

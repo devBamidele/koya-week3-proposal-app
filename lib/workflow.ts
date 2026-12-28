@@ -421,7 +421,7 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
 
   const token = randomBytes(24).toString('base64url');
   const link = `${appUrl.replace(/\/$/, '')}/p/${token}`;
-  const mail = clientEmail(p.intake, link, p.ref);
+  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined);
   const { data: owner } = await db().from('profiles').select('email').eq('user_id', p.owner_id).maybeSingle();
   let providerId: string;
   try {

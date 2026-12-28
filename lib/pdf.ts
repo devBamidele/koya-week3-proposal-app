@@ -4,7 +4,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { StoredSection } from './db.js';
 import { SECTION_TITLES, type Intake } from './types.js';
 
@@ -28,6 +28,10 @@ type FontKey = keyof typeof files;
 const INK = rgb(0x1c / 255, 0x22 / 255, 0x30 / 255);
 const SLATE = rgb(0x4a / 255, 0x55 / 255, 0x68 / 255);
 const RULE = rgb(0xb9 / 255, 0xc1 / 255, 0xcc / 255);
+/** The app's "approved" paper stock and rubber-stamp ink: the client's copy is the approved carbon. */
+const APPROVED_STOCK = rgb(0xbf / 255, 0xe2 / 255, 0xc9 / 255);
+const STAMP = rgb(0x5b / 255, 0x3f / 255, 0xa8 / 255);
+const WHITE = rgb(1, 1, 1);
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = { x: 56, top: 64, bottom: 64 };
@@ -125,6 +129,37 @@ function fmtDate(iso: string): string {
 /** Capitalise the first letter, for a description split off after "Name:". */
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** "28 Dec 2026" for the stamp. */
+function fmtShort(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The app's rubber stamp: double violet border, tilted up 4 degrees, centred on y, right edge at `right`. */
+function stamp(page: PDFPage, f: Fonts, date: string, right: number, y: number) {
+  const label = 'APPROVED FOR ISSUE';
+  const ls = 7.5;
+  const tracking = 0.9; // letter spacing, like the CSS 0.1em
+  const labelW = f.pdf.sansBold.widthOfTextAtSize(label, ls) + tracking * (label.length - 1);
+  const dateW = f.pdf.typed.widthOfTextAtSize(date, ls);
+  const w = labelW + 6 + dateW + 14;
+  const h = 17;
+  const rot = 4; // PDF angles turn the other way to CSS, so +4 here matches the app's rotate(-4deg)
+  const rad = (rot * Math.PI) / 180;
+  const ox = right - w;
+  const oy = y - h / 2;
+  // A point (dx, dy) in the stamp's own frame, turned with it about its bottom-left corner.
+  const at = (dx: number, dy: number) => ({ x: ox + dx * Math.cos(rad) - dy * Math.sin(rad), y: oy + dx * Math.sin(rad) + dy * Math.cos(rad) });
+  page.drawRectangle({ ...at(-3, -3), width: w + 6, height: h + 6, rotate: degrees(rot), color: WHITE, borderColor: STAMP, borderWidth: 0.6 });
+  page.drawRectangle({ ...at(0, 0), width: w, height: h, rotate: degrees(rot), borderColor: STAMP, borderWidth: 1.4 });
+  let dx = 7;
+  for (const ch of label) {
+    page.drawText(ch, { ...at(dx, 5.8), size: ls, font: f.pdf.sansBold, color: STAMP, rotate: degrees(rot) });
+    dx += f.pdf.sansBold.widthOfTextAtSize(ch, ls) + tracking;
+  }
+  page.drawText(date, { ...at(dx + 6 - tracking, 5.8), size: ls, font: f.pdf.typed, color: STAMP, rotate: degrees(rot) });
+}
+
 export async function renderPdf(input: { ref: string; intake: Intake; sections: StoredSection[]; approvedBy: string; approvedAt: string; hash: string }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -174,24 +209,33 @@ export async function renderPdf(input: { ref: string; intake: Intake; sections: 
   w.y -= 9;
   w.rule(M.x, A4.w - M.x);
 
-  // Commitments first: what it costs and how long it takes, before any prose.
+  // Commitments first: what it costs and how long it takes, before any prose. A ruled box on the
+  // approved stock, like the app's commitments band, with the approval stamp on its bottom edge.
   // Straight from the intake (the sections copy it word for word), never shortened: a commitment is shown in full.
   const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
   const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
-  w.y -= 26;
-  w.text('ESTIMATED PRICE', M.x, 6.8, 'sansSemi', SLATE);
-  w.text('TIMELINE', M.x + WIDTH / 2, 6.8, 'sansSemi', SLATE);
+  const pad = 14;
+  const half = WIDTH / 2;
   // 13 pt when both fit in 3 lines, else step down to 10 pt and show every line.
-  const fit = (size: number) => [wrap(price, 'typedBold', size, WIDTH / 2 - 16, f), wrap(time, 'typedBold', size, WIDTH / 2 - 16, f)];
+  const fit = (size: number) => [wrap(price, 'typedBold', size, half - pad * 2, f), wrap(time, 'typedBold', size, half - pad * 2, f)];
   let size = 13;
   let [priceLines, timeLines] = fit(size);
   if (Math.max(priceLines.length, timeLines.length) > 3) { size = 10; [priceLines, timeLines] = fit(size); }
   const lead = size + 4;
-  const top = w.y;
-  priceLines.forEach((l, i) => { w.y = top - 18 - i * lead; w.text(l, M.x, size, 'typedBold'); });
-  timeLines.forEach((l, i) => { w.y = top - 18 - i * lead; w.text(l, M.x + WIDTH / 2, size, 'typedBold'); });
-  w.y = top - 18 - (Math.max(priceLines.length, timeLines.length) - 1) * lead - 14;
-  w.rule(M.x, A4.w - M.x);
+  const rows = Math.max(priceLines.length, timeLines.length);
+  const boxTop = w.y - 22;
+  const firstFig = boxTop - pad - 7 - 17;
+  // Extra room at the bottom so the stamp on the bottom edge never covers a line of the figures.
+  const boxBottom = firstFig - (rows - 1) * lead - pad - 18;
+  w.page.drawRectangle({ x: M.x, y: boxBottom, width: WIDTH, height: boxTop - boxBottom, color: APPROVED_STOCK, borderColor: INK, borderWidth: 0.8 });
+  w.page.drawLine({ start: { x: M.x + half, y: boxTop }, end: { x: M.x + half, y: boxBottom }, thickness: 0.8, color: INK });
+  w.y = boxTop - pad - 7;
+  w.text('ESTIMATED PRICE', M.x + pad, 6.8, 'sansSemi');
+  w.text('TIMELINE', M.x + half + pad, 6.8, 'sansSemi');
+  priceLines.forEach((l, i) => { w.y = firstFig - i * lead; w.text(l, M.x + pad, size, 'typedBold'); });
+  timeLines.forEach((l, i) => { w.y = firstFig - i * lead; w.text(l, M.x + half + pad, size, 'typedBold'); });
+  stamp(w.page, f, `${fmtShort(input.approvedAt)}`, A4.w - M.x - 12, boxBottom);
+  w.y = boxBottom - 8;
 
   // The six sections, in the template's order and numbering.
   for (const s of [...sections].sort((a, b) => a.position - b.position)) {

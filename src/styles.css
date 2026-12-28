@@ -890,24 +890,42 @@ table.register {
   overflow-wrap: anywhere;
 }
 .client .terms {
+  /* The client's copy is the approved carbon: approved stock, ruled like the app's commitments band. */
+  position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid var(--rule);
+  margin-top: 1.5rem;
+  background: var(--stock-approved);
+  border: 1px solid var(--ink);
 }
 .client .terms > div {
-  padding: 1.25rem 1rem 1.25rem 0;
+  padding: 1rem 1.25rem 1.25rem;
   display: grid;
+  align-content: start;
   gap: 0.5rem;
+  min-width: 0;
+}
+.client .terms > div + div {
+  border-left: 1px solid var(--ink);
+}
+.client .terms .label {
+  color: var(--ink);
 }
 .client .terms .fig {
-  font: 700 var(--t-fig) / 1.2 var(--typed);
+  font: 700 clamp(1.125rem, 0.95rem + 0.6vw, 1.375rem) / 1.3 var(--typed);
   overflow-wrap: anywhere;
+}
+.client .terms .stamp {
+  position: absolute;
+  right: 0.75rem;
+  bottom: -0.95rem;
+  background: var(--sheet);
 }
 .client .actions {
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
-  margin: 1.5rem 0 0.5rem;
+  margin: 2rem 0 0.5rem;
 }
 .client section {
   margin-top: 2.5rem;
@@ -1059,5 +1077,18 @@ table.register {
   .topbar {
     flex-wrap: wrap;
     gap: 0.75rem 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .client .meta {
+    grid-template-columns: 1fr 1fr;
+  }
+  .client .terms {
+    grid-template-columns: 1fr;
+  }
+  .client .terms > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--ink);
   }
 }
