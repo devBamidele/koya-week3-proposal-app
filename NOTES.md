@@ -46,6 +46,10 @@ Design decided 28 Dec: **Impeccable, new direction** (not Week 2's bulletin). Th
 - The design page closed without an answer, so the choice was made through the question tool instead.
 - **PRODUCT.md** written from the brief plus 3 confirmed answers: three audiences (salesperson at a desk, approver at a desk or on a phone, client on any device); stack React + Vite + Vercel functions + Supabase; no brand assets beyond the name "Koya Talent".
 - **Setup (28 Dec):** new Supabase project, Resend for email, GitHub repo `koya-week3-proposal-app`.
+  - Supabase project "Koya Academy Week 3" (ref in `.mcp.json`, which is git-ignored).
+  - Supabase MCP added at project scope.
+  - Repo is public: https://github.com/devBamidele/koya-week3-proposal-app. The history was scanned for keys first; it was clean.
+  - Key check (28 Dec): the publishable key works. The secret, Anthropic and Resend keys and `APP_URL` were still the `.env.example` placeholders. Public sign-ups were still ON.
 
 ## Project page (copied to the personal Notion, 28 Dec)
 
@@ -168,3 +172,39 @@ Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission fo
 - **Keys:** server only. The browser bundle was scanned: no server code or key names.
 - **Sign-in only.** The second lock is the `profiles` table: a login with no profile sees nothing.
 - **Row-level security:** the browser can only read; every write goes through `/api`. Grants are given to `service_role` explicitly (Week 2 lesson).
+
+## Setup and first live run (28 Dec)
+
+**Database:** schema and save functions applied as two migrations. Test profiles: viewer@example.com = salesperson "Sam Okafor", viewer2@example.com = approver "Jo Adeyemi" (made-up names).
+
+**Permissions, checked through the live API (not SQL):**
+- The public key alone can't read proposals or call the save function (401).
+- The server key can.
+- The PDF bucket is private.
+- Supabase advisor, 3 items, all accepted on purpose:
+  - `generations` has RLS on with no policy, so the browser can't read it at all.
+  - `is_team_member()` is callable by signed-in users, because the RLS policies need it (it only answers "am I on the team").
+  - Leaked-password protection is off, a dashboard setting worth switching on if the plan allows it.
+
+**Running locally:** `npm run dev:api` (API on 3001, from `scripts/dev-api.ts`) plus `npm run dev` (Vite on 3000, which forwards /api).
+- Not `vercel dev`: linking can pull Vercel's settings into `.env.local` and overwrite the keys.
+- **Needs Node 22+.** Node 20 made the Supabase library fail ("no native WebSocket"); now pinned in `package.json` engines and `.nvmrc`.
+
+**Test scripts** sign users in with a Supabase admin one-time login link, so no password is ever needed or shown.
+
+### Live run log: first failures and fixes (for the test table's "Notes or fix made")
+
+| # | What happened | Root cause | Fix |
+|---|---|---|---|
+| L1 | KT-0001: a complete intake still got 4 `[[GAP]]` markers (how many training sessions, support hours, sign-by date, pilot vs all depots), so it couldn't be submitted | The prompt said "a gap is better than an assumption", so Claude gapped nice-to-know details too | Prompt p2: write around a missing detail where an honest sentence is possible, and put it in the notes for the salesperson. A GAP only where a sentence can't be written without it. KT-0002: 0 gaps, the same 3 useful notes |
+| L2 | KT-0002 PDF: the timeline in the top band was cut off mid-sentence ("…4 weeks build, 1") | The band showed at most 3 lines and silently dropped the rest | Price and timeline are printed in full (13 pt, stepping down to 10 pt when long). Both fields are capped at 600 characters at intake, so they can't overflow the page |
+| L3 | PDF: approach steps started lower case after "Discovery:" was split off as a heading | Claude writes "Discovery: we hold…", and the split kept the lower case | Capitalise the first letter of the split-off description |
+
+**KT-0002, the first full live run (Opus 5.6, medium):**
+- Create, then draft in 12.3 s (2,360 in / 1,389 out tokens, about $0.04).
+- Re-draft with the same input was reused, with no Claude call.
+- Approve before submit, send before approval and a salesperson approving were all refused and logged.
+- Submit, approve, then a 38 KB PDF.
+- Two simultaneous sends: one email (the other got "being sent right now").
+- Resend: delivered to `delivered@resend.dev` (Resend's test inbox).
+- The client link opens; a tampered link gets 404.

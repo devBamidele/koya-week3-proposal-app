@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FIELD_MAX, validateIntake } from '../../lib/intake';
+import { maxFor, validateIntake } from '../../lib/intake';
 import { INTAKE_LABELS, type Intake } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
 import type { Profile } from '../lib/data';
@@ -102,9 +102,9 @@ export function NewProposal({ me }: { me: Profile }) {
           {opts.required && <span className="visually-hidden">(required)</span>}
         </span>
         {opts.multi ? (
-          <textarea value={values[k]} onChange={set(k)} maxLength={FIELD_MAX} aria-invalid={Boolean(err)} />
+          <textarea value={values[k]} onChange={set(k)} maxLength={maxFor(k)} aria-invalid={Boolean(err)} />
         ) : (
-          <input type={opts.type ?? 'text'} value={values[k]} onChange={set(k)} autoComplete={opts.auto ?? 'off'} aria-invalid={Boolean(err)} maxLength={FIELD_MAX} />
+          <input type={opts.type ?? 'text'} value={values[k]} onChange={set(k)} autoComplete={opts.auto ?? 'off'} aria-invalid={Boolean(err)} maxLength={maxFor(k)} />
         )}
         {HINTS[k] && !err && <span className="hint">{HINTS[k]}</span>}
         {err && <span className="err">{err}</span>}

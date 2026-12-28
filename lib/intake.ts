@@ -20,6 +20,9 @@ export const GAP_FIELDS: (keyof Intake)[] = [
 
 /** Per-field character cap: generous for real notes (~600 words), small enough to stop a pasted novel from costing a fortune. */
 export const FIELD_MAX = 4000;
+/** Price and timeline are printed in full at the top of the PDF, so they must stay short. 600 characters is about 90 words. */
+export const COMMITMENT_MAX = 600;
+export const maxFor = (key: keyof Intake): number => (key === 'estimated_pricing' || key === 'proposed_timeline' ? COMMITMENT_MAX : FIELD_MAX);
 /** "Too short to be real": below this a long-text field is treated as a gap, e.g. "tbd", "n/a", "?". */
 export const MIN_MEANINGFUL_CHARS = 4;
 const PLACEHOLDERS = /^(tbd|tbc|n\/?a|none|na|-+|\?+|todo|unknown|to be confirmed|to be decided)\.?$/i;
@@ -63,8 +66,8 @@ export function validateIntake(raw: Record<string, unknown>, today = new Date())
     errors.client_email = 'This does not look like an email address.';
   }
   for (const key of Object.keys(intake) as (keyof Intake)[]) {
-    if (intake[key].length > FIELD_MAX) {
-      errors[key] = `${INTAKE_LABELS[key]} is ${intake[key].length} characters; the limit is ${FIELD_MAX}. Move detail into supporting material.`;
+    if (intake[key].length > maxFor(key)) {
+      errors[key] = `${INTAKE_LABELS[key]} is ${intake[key].length} characters; the limit is ${maxFor(key)}. Move detail into supporting material.`;
     }
   }
 

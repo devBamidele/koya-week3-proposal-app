@@ -122,11 +122,8 @@ function fmtDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
-/** First non-empty line after the template's lead-in, i.e. the intake value itself. */
-function commitment(body: string): string {
-  const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
-  return lines[1] ?? lines[0] ?? '';
-}
+/** Capitalise the first letter, for a description split off after "Name:". */
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 export async function renderPdf(input: { ref: string; intake: Intake; sections: StoredSection[]; approvedBy: string; approvedAt: string; hash: string }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -178,17 +175,22 @@ export async function renderPdf(input: { ref: string; intake: Intake; sections: 
   w.rule(M.x, A4.w - M.x);
 
   // Commitments first: what it costs and how long it takes, before any prose.
-  const price = commitment(sections.find((s) => s.key === 'pricing')?.body ?? '');
-  const time = commitment(sections.find((s) => s.key === 'timeline')?.body ?? '');
+  // Straight from the intake (the sections copy it word for word), never shortened: a commitment is shown in full.
+  const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
+  const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
   w.y -= 26;
   w.text('ESTIMATED PRICE', M.x, 6.8, 'sansSemi', SLATE);
   w.text('TIMELINE', M.x + WIDTH / 2, 6.8, 'sansSemi', SLATE);
-  const priceLines = wrap(price, 'typedBold', 13, WIDTH / 2 - 16, f).slice(0, 3);
-  const timeLines = wrap(time, 'typedBold', 13, WIDTH / 2 - 16, f).slice(0, 3);
+  // 13 pt when both fit in 3 lines, else step down to 10 pt and show every line.
+  const fit = (size: number) => [wrap(price, 'typedBold', size, WIDTH / 2 - 16, f), wrap(time, 'typedBold', size, WIDTH / 2 - 16, f)];
+  let size = 13;
+  let [priceLines, timeLines] = fit(size);
+  if (Math.max(priceLines.length, timeLines.length) > 3) { size = 10; [priceLines, timeLines] = fit(size); }
+  const lead = size + 4;
   const top = w.y;
-  priceLines.forEach((l, i) => { w.y = top - 18 - i * 17; w.text(l, M.x, 13, 'typedBold'); });
-  timeLines.forEach((l, i) => { w.y = top - 18 - i * 17; w.text(l, M.x + WIDTH / 2, 13, 'typedBold'); });
-  w.y = top - 18 - (Math.max(priceLines.length, timeLines.length) - 1) * 17 - 14;
+  priceLines.forEach((l, i) => { w.y = top - 18 - i * lead; w.text(l, M.x, size, 'typedBold'); });
+  timeLines.forEach((l, i) => { w.y = top - 18 - i * lead; w.text(l, M.x + WIDTH / 2, size, 'typedBold'); });
+  w.y = top - 18 - (Math.max(priceLines.length, timeLines.length) - 1) * lead - 14;
   w.rule(M.x, A4.w - M.x);
 
   // The six sections, in the template's order and numbering.
@@ -212,7 +214,7 @@ export async function renderPdf(input: { ref: string; intake: Intake; sections: 
           const m = /^([^:]{2,60}):\s(.+)$/.exec(item); // "Name: description" (deliverables)
           if (m) {
             w.paragraph(m[1], { size: 10, lead: 15, font: 'serifBold', indent: 34, hang: '–' });
-            w.paragraph(m[2], { size: 10, lead: 14.5, font: 'serif', indent: 34 });
+            w.paragraph(cap(m[2]), { size: 10, lead: 14.5, font: 'serif', indent: 34 });
             w.y -= 3;
           } else {
             w.paragraph(item, { size: 10, lead: 14.5, font: 'serif', indent: 34, hang: '–' });
