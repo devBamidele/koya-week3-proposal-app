@@ -217,3 +217,10 @@ The client receives the approved copy, so all three client-facing pieces use the
 - **The email's narrow-screen stacking rule is written but not yet seen on a phone.**
 - **There is only one email.** Approvers work from the in-app queue (no approver email), as decided.
 - **Live check, KT-0003:** the restyled email was delivered by Resend; its HTML was fetched back from Resend and viewed.
+
+### Deployed (28 Dec)
+- **Live link: https://koya-week3-proposal-app.vercel.app.** The Vercel project is linked to the GitHub repo, so every push to `main` deploys.
+- **Settings** were copied into Vercel from `.env.local` by a script that never prints them. `APP_URL` is the live link. `ALLOW_FAULTS` is not set in production yet (drills are off).
+- **KT-0004, full flow against production:** all steps behaved as locally. Draft in 10.0 s.
+  - The two simultaneous sends both returned 200: the second arrived after the first had finished and was answered "already sent".
+  - Result: one delivery row, one email, and the client link points at the live domain.
