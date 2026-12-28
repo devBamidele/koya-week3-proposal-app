@@ -24,6 +24,7 @@ import {
   type SectionRow,
 } from './assemble.js';
 import { isBlocking } from './checks.js';
+import { blockers } from './blockers.js';
 import { callClaude, EFFORT, MODEL, type CallLog } from './claude.js';
 import { db, dbError, loadProposal, logEvent, saveProposal, type Proposal, type StoredDoc, type StoredSection } from './db.js';
 import { clientEmail, sendClientEmail } from './email.js';
@@ -308,25 +309,12 @@ export async function updateIntake(ctx: Ctx, id: string, version: number) {
 
 // Submit, approve, request changes -----------------------------------------------------
 
-/** Everything that stops a proposal going forward, in plain words. Shared by submit and the UI. */
-export function blockers(p: Proposal, sections: StoredSection[]): string[] {
-  const out: string[] = [];
-  if (sections.length < 6) out.push('The draft has not been generated yet.');
-  const { gaps } = validateIntake(p.intake as unknown as Record<string, unknown>);
-  for (const g of gaps) out.push(`${INTAKE_LABELS[g]} is missing from the intake.`);
-  for (const s of sections) {
-    const n = s.flags.filter(isBlocking).length;
-    if (n) out.push(`${SECTION_TITLES[s.key]}: ${n} item${n > 1 ? 's' : ''} to resolve.`);
-  }
-  return out;
-}
-
 export async function submit(ctx: Ctx, id: string, version: number) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
   if (p.status !== 'draft' && p.status !== 'changes_requested') throw new AppError(422, 'submit', `${p.ref} is not a draft.`, 'Reload the page.');
-  const b = blockers(p, sections);
+  const b = blockers(p.intake, sections);
   if (b.length) throw new AppError(422, 'submit', `${p.ref} can't go for approval yet.`, b.join(' '), { blockers: b });
   const newVersion = await saveProposal(id, version, { status: 'in_review', content_hash: contentHash(p.intake, sections), review_note: null }, [], {
     actor_id: ctx.user.id, step: 'submit', outcome: 'ok', message: `${ctx.user.full_name} sent ${p.ref} for approval.`,
@@ -358,7 +346,7 @@ export async function approve(ctx: Ctx, id: string, version: number, seenHash: s
   if (seenHash !== hash || p.content_hash !== hash) {
     throw new AppError(409, 'approve', 'The proposal changed after you opened it.', 'Reload and review the latest text before approving.');
   }
-  const b = blockers(p, sections);
+  const b = blockers(p.intake, sections);
   if (b.length) throw new AppError(422, 'approve', `${p.ref} still has open items.`, b.join(' '), { blockers: b });
   fault(ctx, 'approve', 'Injected approval failure (test).');
 

@@ -92,3 +92,79 @@ Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission fo
 - Stack follows Week 2: React + Vite on Vercel, Supabase for login, database and storage. Claude is called only from server code (a Vercel function), so the API key never reaches the browser. The key lives in `.env.local` / Vercel env vars, never in the repo.
 - Sign-in only, with no public sign-ups, as in Week 2.
 - Model choice is measured with a small trial, not guessed. Check current model names and prices with the claude-api skill when the time comes.
+
+## Build decisions (28 Dec)
+
+**Who writes what**
+- **Claude writes four sections:** Introduction, Proposed solution, Deliverables, Next steps.
+- **Code copies Timeline and Pricing** from the intake, word for word, inside the template's wording. The model never writes a price. *(Reflection: the cheapest way to stop an invented price is to not ask the model for one.)*
+
+**Figure check (`lib/checks.ts`)**
+- Every money amount, percentage or duration, and any number over 10, in Claude's text or a hand edit must appear in the intake.
+- **Only in the supporting material** (for example an old proposal for another client): blocks submission. The message says "confirm it applies to this client".
+- **Found nowhere:** blocks submission.
+- A person can confirm a flagged figure. Their name goes in the log.
+- **Durations must match their unit:** "8 months" doesn't pass on "8 weeks".
+- **Plain numbers of 10 or less are ignored** ("Phase 2", "3 workshops"). They are counting, and flagging them would cry wolf.
+- **Edge:** numbers written as words ("three weeks") are not checked. This is a known limitation.
+
+**Gaps**
+- A blank or placeholder intake field ("TBD", "n/a", "?") is a gap.
+- Claude writes `[[GAP: question]]` where it lacks a fact.
+- Gaps and unconfirmed figures block "Send for approval" and "Approve". The server enforces this; the screen only shows it.
+
+**Approval**
+- **Tied to exact text.** A fingerprint of the six sections plus the header details is stored at approval.
+- **Any later edit, regeneration or intake change** sends the proposal back to draft and shows a VOID stamp.
+- **Send re-checks the fingerprint first.**
+- **Separation:** a salesperson can't approve (role check), and nobody can approve their own proposal.
+- **The approver must have seen the current text.** The page sends the fingerprint it loaded; if it changed since, the server refuses with 409.
+
+**Delivery**
+- **Send once:** a unique row per proposal and approved text, plus a Resend idempotency key per attempt.
+- **Double-click, two tabs or a retry** can't email the client twice.
+- **"Sending" for over 2 minutes** is treated as a crash and may be retried.
+- **Email sent but not recorded:** the message says plainly "the email WAS sent, do not send again".
+
+**Client link**
+- 24 random bytes in the URL. Only its SHA-256 is stored, so a database leak doesn't expose working links.
+- The link can be withdrawn.
+- The page refuses to show anything if the text no longer matches the approved fingerprint.
+
+**PDF**
+- Built on the server when the proposal is approved, from the approved text, with embedded fonts. ₦ prints through the Noto Sans fallback, tested.
+- Stored privately and served through 5–10 minute signed links.
+- **PDF failure:** the approval stands, sending is blocked, and "Retry PDF" is shown.
+
+**Saves**
+- One SQL function (`save_proposal`) writes the proposal, its sections, the old section versions and the log row in one transaction, only if the version matches.
+- **Two tabs:** the second save gets "someone else changed this; reload".
+
+**Failure visibility**
+- Every failure becomes `{message, action, step}` and a log row on the proposal.
+- **If the log write itself fails,** the response says so too ("could not be written to the log either") and the server console has it.
+- **Failure drills:** the `X-Koya-Fault` header (pdf / send / log / generate / approve) works only when `ALLOW_FAULTS=1` is set on the server. In the browser: `sessionStorage.setItem('koya-fault','pdf')`.
+
+**Cost**
+- **Reuse:** if the intake, supporting material, model, effort and prompt version are unchanged, "Draft" reuses the last draft with no call.
+- **Regenerating one section** sends only that section's request.
+- **Rate limit:** 20 Claude calls per person per rolling hour.
+- **Supporting material caps:** 40,000 characters (about 10k tokens), 5 files, 3 MB each. Cut documents are labelled "cut to fit".
+- **Scanned PDFs** (fewer than 15 words per page) are refused before any call.
+- **Every call** is logged in `generations` with model, tokens and time, which is the evidence for the model trial.
+
+**Model**
+- **Default `claude-opus-5-6`, effort medium**, set by `CLAUDE_MODEL` and `CLAUDE_EFFORT`. To be measured against Sonnet 5.6 and Haiku 5.5 before deciding.
+- **Prices (claude-api skill, cached 10 Dec 2026), per million tokens in/out:** Opus 5.6 $4/$20, Sonnet 5.6 $2/$10, Haiku 5.5 $0.10/$0.50.
+- **Server-side refusal fallback** is on for Opus and Sonnet (`fallbacks: "default"`); Haiku has none.
+- **Opus 5.6 needs 30-day data retention** on the API account.
+
+**Supporting material and prompt safety**
+- Wrapped in `<supporting_document>` tags and labelled as data.
+- A document can't close its own tag (the tag text is stripped).
+- The prompt forbids using another client's name or price, and the figure check enforces it in code.
+
+**Security**
+- **Keys:** server only. The browser bundle was scanned: no server code or key names.
+- **Sign-in only.** The second lock is the `profiles` table: a login with no profile sees nothing.
+- **Row-level security:** the browser can only read; every write goes through `/api`. Grants are given to `service_role` explicitly (Week 2 lesson).

@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react';
+import { Link, NavLink } from 'react-router-dom';
+import type { ApiFailure } from '../lib/api';
+import type { Profile } from '../lib/data';
+import { supabase } from '../lib/supabase';
+import { Alert, Info } from './Icons';
+
+export function TopBar({ me }: { me: Profile }) {
+  return (
+    <header className="topbar">
+      <Link to="/" className="mark">Koya Talent · Proposals</Link>
+      <nav aria-label="Main">
+        <NavLink to="/" end>In-tray</NavLink>
+        {me.role === 'sales' && <NavLink to="/new">New proposal</NavLink>}
+      </nav>
+      <div className="who">
+        <span>
+          {me.full_name} <span className="muted small">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
+        </span>
+        <button className="btn quiet" onClick={() => supabase?.auth.signOut()}>Sign out</button>
+      </div>
+    </header>
+  );
+}
+
+/** A failure says what failed, why, and what to do; and whether it reached the log. */
+export function Failure({ f, onDismiss, onReload }: { f: ApiFailure; onDismiss?: () => void; onReload?: () => void }) {
+  return (
+    <div className="notice" role="alert">
+      <Alert />
+      <div>
+        <strong>{f.message}</strong>
+        {f.action && <span>{f.action}</span>}
+        {f.logged === false && <span className="small"> This failure could not be written to the proposal log either; the admin can find it in the server logs.</span>}
+      </div>
+      <div className="row-actions">
+        {f.status === 409 && onReload && <button className="btn" onClick={onReload}>Reload</button>}
+        {onDismiss && <button className="btn quiet" onClick={onDismiss}>Dismiss</button>}
+      </div>
+    </div>
+  );
+}
+
+export function Note({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="notice info" role="status">
+      <Info />
+      <div>
+        <strong>{title}</strong>
+        {children}
+      </div>
+      <span />
+    </div>
+  );
+}
