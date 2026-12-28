@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "functions": {
+    "api/generate.ts": { "maxDuration": 120 },
+    "api/section.ts": { "maxDuration": 120 },
+    "api/transition.ts": { "maxDuration": 60, "includeFiles": "lib/fonts/**" },
+    "api/pdf.ts": { "maxDuration": 60, "includeFiles": "lib/fonts/**" }
+  },
+  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+# Week 3 – AI Proposal Application: working notes
+
+Brief: https://github.com/quadri40/aat-c3-week-3-proposal-app (PRD.md + assets/). Read 28 Dec 2026.
+Due: **Friday 1 January 2027, 23:59** (New Year's Day), with the presentation the same day. Aim: build finished by Wednesday 30 Dec.
+
+## What the brief asks for
+
+A small web app: sales intake → Claude drafts the proposal → the salesperson edits it or regenerates one section → internal approval → the final document is exported or sent → every proposal is logged. Graded on 7 scenarios: normal, missing info, supporting material, regenerating one section, approval gate, delivery + logging, and failures made visible.
+
+Deliverables: app link, a sample proposal, the test evidence table, a Loom video, the reflection sheet, a one-page doc.
+
+## Things noticed in the brief (before building)
+
+1. **Most of the template is pass-through, not writing.** Only `recommended_approach` and `deliverables` are not intake fields. Claude has to write those two, plus the framing around the needs and goals. Pricing, timeline, names and dates should be copied from the form, not written by the model.
+2. **Pricing and timeline are where the money risk is.** If the model invents or "rounds" a price, the client sees a number nobody agreed. Planned check: every figure in the pricing and timeline sections must appear in the intake (the "Claude proposes, code checks" pattern from Weeks 1–2).
+3. **The template dates the proposal with `date_of_call`.** A proposal is usually dated the day it's issued. Plan: show both (call date in the intro, issue date in the header).
+4. **The template's heading is "Proposal for {{client_name}}"** (the person). The email subject uses `company_name`. Plan: use the company name in the heading.
+5. **The email needs a `{{proposal_link}}`**, so the client must be able to open the proposal somewhere. Where it lives is an open question (below).
+6. **No test inputs come with the brief.** We write our own intake scenarios for the 7 tests.
+7. **n8n isn't needed this week** (Quadri's email). The playbook still says "Claude Code on top of n8n"; that line is out of date for Week 3.
+
+## Decisions (28 Dec, recommended options accepted)
+
+1. **Client delivery:** a read-only client page in the app with a long, unguessable link, plus a PDF download from that page.
+2. **Email:** really sent through an email service (Resend or Gmail), only to test addresses we control, so "delivery failed" can be tested for real.
+3. **Approval:** two roles, salesperson and approver. A salesperson can't approve their own proposal, and the approver is notified. The demo uses two test accounts.
+4. **Supporting material:** pasted text plus .txt, .md and text-based PDF uploads, with size limits and a check for scanned PDFs that contain no readable text.
+5. **Missing fields:** client name, email, company and salesperson are required by the form. Any other blank field becomes a marked gap in the draft ("Pricing to be confirmed") and blocks approval until it's filled.
+6. **Design: still open.** Either reuse Week 2's look or run Impeccable for a new one. Either way it must answer Week 2's feedback (below).
+
+## Week 2 dashboard feedback that applies here
+
+The dashboard led with paragraphs, so a leader couldn't see what mattered at a glance. Rules for this week's UI:
+- Every screen opens with its key facts first: status, what's blocking it, the next action. Detail sits one click away.
+- The proposal list shows status, client, value and who acts next, and no prose.
+- Claude's own notes (gaps, assumptions) appear as short flags, not paragraphs.
+
+Design decided 28 Dec: **Impeccable, new direction** (not Week 2's bulletin). The app is a working tool (form, editor, approval queue, client page), not a report.
+
+- **Direction chosen: "Interoffice Routing Slip"** (Impeccable roll, seed 51a8eeaa, code-first since no image generator is available). Contract in `.impeccable/surfaces/src-pages-proposalpage-tsx.md`.
+- **Why it answers Week 2's feedback:** the first view is a strip showing the stage and whose desk it's on, plus the commitments (price, timeline, deliverables, gaps), then six one-line sections. Prose opens only on click.
+- **Rejected:**
+  - Contract Redline: familiar, and it leads with prose.
+  - Ticket Wallet: clear, but the airline styling upstages the proposal.
+  - Standard SaaS look: generic.
+- The design page closed without an answer, so the choice was made through the question tool instead.
+- **PRODUCT.md** written from the brief plus 3 confirmed answers: three audiences (salesperson at a desk, approver at a desk or on a phone, client on any device); stack React + Vite + Vercel functions + Supabase; no brand assets beyond the name "Koya Talent".
+- **Setup (28 Dec):** new Supabase project, Resend for email, GitHub repo `koya-week3-proposal-app`.
+
+## Project page (copied to the personal Notion, 28 Dec)
+
+Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission form linked from it.
+
+- **Test table columns:** Test case / Expected result / Actual result / Passed? / Notes or fix made. The 7 rows are the PRD's 7 scenarios. *"If a test failed at first, say what you changed: that's the part we're most interested in."* So keep a record of every first failure and its fix, here, as it happens.
+- **Reflection questions:**
+  1. The clarifying questions you'd ask in a business setting.
+  2. The biggest challenge and its root cause.
+  3. The one thing you'd do differently.
+  4. The edge cases you handled, and how.
+  5. The Claude model you used and why. Name the alternative and weigh quality, cost, latency and task complexity.
+
+  The model question needs measured numbers, as in Week 2's trial.
+- The proposal sample, video link and one-pager link are each pasted into the page.
+
+## Build plan
+
+**Proposal states:** draft → in review → approved → sent. There are also failure states, *delivery failed* and *changes requested*. Each change is a checked step on the server, never a browser flag.
+
+| Day | Work |
+|---|---|
+| Mon 28 | Repo + `.gitignore`, Supabase schema and roles, Impeccable direction |
+| Tue 29 | Server: generate, regenerate one section, checks. UI: intake form, editor, uploads |
+| Wed 30 | Approval, PDF, client page, email, event log, failure handling. Deploy |
+| Thu 31 | Live runs of the 7 tests plus edge cases, model trial, fill the test table |
+| Fri 1 | One-pager, reflection, video. Open the link in a private window and on a phone |
+
+**Safeguards planned (each one maps to a graded skill):**
+- **Claude proposes, code checks.** Every figure in the pricing and timeline sections must appear in the intake, or the section is flagged. Blank fields become marked gaps that block approval. Supporting material is wrapped as data, never treated as instructions.
+- **Approval is tied to exact content.** Approval stores a fingerprint of the text that was approved. Any edit after approval sends the proposal back to review. Only the approved version can be sent.
+- **Send once.** Delivery is guarded by state plus a unique delivery row, so a double-click or a retry can't email the client twice.
+- **Server-side PDF built at approval** and stored in Supabase Storage. This makes "document creation failed" a real, testable failure, and the client page serves exactly the approved file.
+- **Event log:** one row for every action and every failure (step, reason, what to do). Failures show in the UI next to the proposal, not just in server logs.
+- **Cost controls:**
+  - Regenerating a section sends only that section's context.
+  - Supporting material is size-capped, and scanned PDFs are refused before any Claude call.
+  - Generation is rate-limited per user.
+  - An unchanged input reuses the last draft.
+- **Security:** keys stay on the server only; sign-in only; database rules (RLS) by role; the client link is a random token that can be revoked.
+
+## Assumptions (until told otherwise)
+
+- Stack follows Week 2: React + Vite on Vercel, Supabase for login, database and storage. Claude is called only from server code (a Vercel function), so the API key never reaches the browser. The key lives in `.env.local` / Vercel env vars, never in the repo.
+- Sign-in only, with no public sign-ups, as in Week 2.
+- Model choice is measured with a small trial, not guessed. Check current model names and prices with the claude-api skill when the time comes.

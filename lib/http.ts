@@ -1,0 +1,95 @@
+// Wrapper for every /api function: method check, sign-in check, and one place that turns any
+// failure into { error: { message, action, step } } plus a log row on the proposal it affected.
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { db, logEvent } from './db.js';
+import { AppError } from './errors.js';
+import type { Role } from './types.js';
+
+export interface User {
+  id: string;
+  role: Role;
+  full_name: string;
+  email: string;
+}
+
+export interface Ctx {
+  req: VercelRequest;
+  body: Record<string, unknown>;
+  user: User;
+  /** Set as soon as the request is about a proposal, so a failure gets logged against it. */
+  proposalId: string | null;
+  faults: string;
+}
+
+export async function requireUser(req: VercelRequest): Promise<User> {
+  const auth = req.headers.authorization ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  if (!token) throw new AppError(401, 'auth', 'You are not signed in.', 'Sign in again.');
+  const { data, error } = await db().auth.getUser(token);
+  if (error || !data.user) throw new AppError(401, 'auth', 'Your sign-in has expired.', 'Sign in again.');
+  const { data: profile, error: pErr } = await db().from('profiles').select('user_id, role, full_name, email').eq('user_id', data.user.id).maybeSingle();
+  if (pErr) throw new AppError(500, 'auth', 'Could not check your account.', 'Try again in a moment.');
+  // A login with no profile row is not on the team: the second lock, as in Week 2.
+  if (!profile) throw new AppError(403, 'auth', 'This account is not on the proposals team.', 'Ask the admin to add you.');
+  return { id: profile.user_id, role: profile.role, full_name: profile.full_name, email: profile.email };
+}
+
+/** Test-only fault injection: honoured only when ALLOW_FAULTS=1 is set on the server. */
+export function fault(ctx: Pick<Ctx, 'faults'>, step: string, message: string): void {
+  if (process.env.ALLOW_FAULTS === '1' && ctx.faults.split(',').map((s) => s.trim()).includes(step)) {
+    throw new AppError(500, step, message, 'This was a test failure switched on for a failure drill.', { injected: true });
+  }
+}
+
+type Handler = (ctx: Ctx) => Promise<unknown>;
+
+export function handler(methods: string[], fn: Handler, opts: { auth?: boolean } = { auth: true }) {
+  return async (req: VercelRequest, res: VercelResponse) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!methods.includes(req.method ?? '')) {
+      res.setHeader('Allow', methods.join(', '));
+      return res.status(405).json({ error: { message: 'Method not allowed.', action: '', step: 'http' } });
+    }
+    const ctx: Ctx = {
+      req,
+      body: (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>,
+      user: null as unknown as User,
+      proposalId: null,
+      faults: String(req.headers['x-koya-fault'] ?? ''),
+    };
+    try {
+      if (opts.auth !== false) ctx.user = await requireUser(req);
+      const result = await fn(ctx);
+      return res.status(200).json(result ?? { ok: true });
+    } catch (err) {
+      const e =
+        err instanceof AppError
+          ? err
+          : new AppError(500, 'server', 'Something unexpected went wrong on the server.', 'Try again. If it keeps happening, the admin can find the details in the Vercel logs.', { message: String(err).slice(0, 300) });
+      if (!(err instanceof AppError)) console.error('[unexpected]', err);
+      let logged: boolean | null = null;
+      // 401/403/404/409 are not failures of the proposal; everything else is logged against it.
+      if (ctx.proposalId && !e.detail?.logged && ![401, 403, 404, 409].includes(e.status)) {
+        logged = await logEvent(
+          { proposal_id: ctx.proposalId, actor_id: ctx.user?.id ?? null, step: e.step, outcome: e.status === 422 ? 'blocked' : 'failed', message: e.message, action: e.action, detail: e.detail },
+          ctx.faults,
+        );
+      }
+      return res.status(e.status).json({ error: { message: e.message, action: e.action, step: e.step, logged } });
+    }
+  };
+}
+
+export function str(body: Record<string, unknown>, key: string, max = 20000): string {
+  const v = body[key];
+  if (v == null) return '';
+  if (typeof v !== 'string') throw new AppError(400, 'input', `"${key}" must be text.`, 'Reload the page and try again.');
+  if (v.length > max) throw new AppError(413, 'input', `"${key}" is too long (${v.length} characters, limit ${max}).`, 'Shorten it and try again.');
+  return v;
+}
+
+export function int(body: Record<string, unknown>, key: string): number {
+  const v = body[key];
+  if (typeof v !== 'number' || !Number.isInteger(v)) throw new AppError(400, 'input', `"${key}" is missing.`, 'Reload the page and try again.');
+  return v;
+}
