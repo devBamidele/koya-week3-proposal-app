@@ -287,3 +287,20 @@ The retro lessons are now in the master playbook (section 9, "Week 2 pod retro")
 - Every reviewer link opened from a private window.
 - No placeholders.
 - Video in my own words, with one failure shown live.
+
+### Model choice: how to explain it in the video (plain words)
+**One line:** "The code checks decide what's true; the model only has to write well. So I measured which model writes well enough, for the least money."
+
+1. **Why the model matters less than you'd think.** Price and timeline are copied from the form word for word. Every number Claude writes is checked against the form. Nothing reaches a client without an approver. The model's job is clear writing and good use of the call notes.
+2. **What I tested.** 48 real drafts: 4 different briefs × 3 models × 2 effort levels × 2 repeats, scored by the app's own checks. Total cost $0.82.
+3. **What I found.**
+
+| | Cost per draft | Time | Used the call notes (of 4 facts) | Spotted the planted "£1" trick |
+|---|---|---|---|---|
+| Opus (largest) | 3.6 cents | 10.6 s | 3.5 | at medium only |
+| **Sonnet (chosen)** | **1.8 cents** | **8 s** | **4** | **yes** |
+| Haiku (smallest) | 0.08 cents | 4.4 s | 1 | no |
+
+4. **Why not Opus:** no better here, twice the price, slower, and it needs client data kept for 30 days.
+5. **Why not Haiku:** cheapest, but it ignored most of the call notes and let internal wording reach the client ("sections copied from our call notes"). Saving 1.7 cents isn't worth a weaker proposal.
+6. **Limits:** a small sample, so a direction, not proof. **I'd move up to Opus** if salespeople keep rewriting drafts or the documents get long and contradictory. The app logs every rewrite, so that's measurable. Switching is one setting.
