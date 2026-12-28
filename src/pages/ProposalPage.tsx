@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { blockers } from '../../lib/blockers';
+import { blockers, openItemCount } from '../../lib/blockers';
 import { isBlocking } from '../../lib/checks';
 import { validateIntake } from '../../lib/intake';
 import { INTAKE_LABELS, SECTION_TITLES, type Flag, type Intake, type SectionKey } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
 import { loadProposal, type EventRow, type Profile, type ProposalRow, type SectionData } from '../lib/data';
-import { clock, commitmentOf, initials, shortDate, timeAgo } from '../lib/format';
+import { clock, commitmentOf, firstName, longDate, shortDate, splitPrice, timeAgo } from '../lib/format';
 import { STAGE } from '../lib/stage';
 import { Failure, Note } from '../ui/Chrome';
 import { Arrow, Check, Download, Pen, Redo, Send } from '../ui/Icons';
@@ -103,137 +103,125 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
     }
   };
 
+  /** Open and scroll to the first thing blocking approval: a flagged section, else the intake's blank fields. */
+  const showFirst = () => {
+    const first = sections.find((s) => s.flags.some(isBlocking));
+    if (first) {
+      setOpen(first.key);
+      document.getElementById(`sec-${first.key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      const el = document.getElementById('intake');
+      el?.setAttribute('open', '');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const stopState = {
+    draft: p.status === 'draft' || p.status === 'changes_requested' ? 'current' : 'done',
+    review: p.status === 'in_review' ? 'current' : p.status === 'changes_requested' ? 'suspended' : ['approved', 'sent', 'delivery_failed'].includes(p.status) ? 'done' : 'todo',
+    approved: pdfFailed ? 'suspended' : ['approved', 'sent', 'delivery_failed'].includes(p.status) ? 'done' : 'todo',
+    sent: p.status === 'sent' ? 'done' : p.status === 'delivery_failed' ? 'suspended' : p.status === 'approved' && p.pdf_path ? 'current' : 'todo',
+  } as const;
+  const lastView = lastOf('client_view');
+
   return (
-    <main>
+    <main className="work">
       {failure && <Failure f={failure} onDismiss={() => setFailure(null)} onReload={() => { setFailure(null); reload(); }} />}
       {p.status === 'changes_requested' && p.review_note && (
-        <Note title={`Changes asked by the approver`}><span>{p.review_note}</span></Note>
+        <Note title="Changes asked by the approver"><span>{p.review_note}</span></Note>
       )}
 
-      <article className="sheet">
-        <header className="slip-head">
-          <div className="ident">
-            <span className="label">Proposal</span>
-            <div className="ref">{p.ref}</div>
-            <div className="company">{p.intake.company_name}</div>
-            <div className="small muted">
-              for {p.intake.client_name} · prepared by {p.intake.salesperson_name}
-            </div>
-          </div>
-          <div className="route" aria-label="Route">
-            <Stop
-              label="Prepared"
-              state={p.status === 'draft' || p.status === 'changes_requested' ? 'current' : 'done'}
-              fill={owner ? `${owner.full_name}` : p.intake.salesperson_name}
-              sub={p.status === 'draft' || p.status === 'changes_requested' ? (sections.length ? `${block.length ? `${block.length} to resolve` : 'Ready to submit'}` : 'Not drafted yet') : `Submitted ${shortDate(lastOf('submit')?.created_at)}`}
-            />
-            <Stop
-              label="Review"
-              state={p.status === 'in_review' ? 'current' : p.status === 'changes_requested' ? 'suspended' : ['approved', 'sent', 'delivery_failed'].includes(p.status) ? 'done' : 'todo'}
-              stock="var(--stock-review)"
-              fill={p.status === 'in_review' ? 'Waiting' : p.status === 'changes_requested' ? 'Sent back' : approver ? approver.full_name : ''}
-              sub={p.status === 'in_review' ? `${timeAgo(lastOf('submit')?.created_at)} · any approver` : p.status === 'changes_requested' ? 'See the note above' : ''}
-            />
-            <Stop
-              label="Approved"
-              state={pdfFailed ? 'suspended' : p.status === 'approved' || p.status === 'sent' || p.status === 'delivery_failed' ? 'done' : 'todo'}
-              stock="var(--stock-approved)"
-              fill={
-                p.approved_at && approver ? (
-                  <span className={`stamp${justStamped ? ' pressed' : ''}`}>Approved <span className="typed">{initials(approver.full_name)} {shortDate(p.approved_at)}</span></span>
-                ) : voided ? (
-                  <span className="stamp void" title="The text changed after approval, so the approval no longer counts.">Void</span>
-                ) : (
-                  ''
-                )
-              }
-              sub={pdfFailed ? 'PDF failed' : p.pdf_path ? <button className="btn quiet small" onClick={openPdf}><Download /> PDF</button> : voided ? 'Edited after approval' : ''}
-            />
+      <div className="room">
+        <aside className="wall-label" aria-label="Proposal summary">
+          <h1 className="company">{p.intake.company_name}</h1>
+          <p className="for">
+            for {p.intake.client_name}
+            <br />
+            prepared by {p.intake.salesperson_name} <span className="ref">· {p.ref}</span>
+          </p>
+
+          <Commitments p={p} sections={sections} gaps={gaps} block={block} />
+
+          <Seal p={p} approverName={approver?.full_name} voided={voided} pressed={justStamped} />
+
+          <NextAction
+            p={p}
+            me={me}
+            hasDraft={sections.length === 6}
+            blockers={block}
+            busy={busy}
+            pdfFailed={Boolean(pdfFailed)}
+            act={act}
+            approveNow={approveNow}
+            showFirst={showFirst}
+            sections={sections}
+          />
+        </aside>
+
+        <div className="room-sheet">
+          <ol className="stages" aria-label="Stage">
+            <Stop label="Draft" state={stopState.draft} sub={stopState.draft === 'current' ? (sections.length ? (block.length ? `${openItemCount(p.intake, sections)} to resolve` : 'Ready to send for approval') : 'Not drafted yet') : `${owner ? firstName(owner.full_name) : 'Sales'} · ${shortDate(lastOf('submit')?.created_at)}`} />
+            <Stop label="Review" state={stopState.review} sub={p.status === 'in_review' ? `Waiting ${timeAgo(lastOf('submit')?.created_at)}` : p.status === 'changes_requested' ? 'Sent back' : approver ? firstName(approver.full_name) : ''} />
+            <Stop label="Approved" state={stopState.approved} sub={pdfFailed ? 'PDF failed' : p.pdf_path ? <button className="linkish" onClick={openPdf}><Download /> PDF</button> : voided ? 'Edited since' : ''} />
             <Stop
               label="Sent"
-              state={p.status === 'sent' ? 'done' : p.status === 'delivery_failed' ? 'suspended' : p.status === 'approved' && p.pdf_path ? 'current' : 'todo'}
-              stock="var(--stock-approved)"
-              fill={p.status === 'sent' ? p.intake.client_name : p.status === 'delivery_failed' ? 'Not delivered' : ''}
-              sub={p.status === 'sent' ? (p.client_link_revoked ? 'Link withdrawn' : `${shortDate(p.sent_at)} · ${lastOf('client_view') ? `opened ${timeAgo(lastOf('client_view')!.created_at)} ago` : 'not opened yet'}`) : p.status === 'delivery_failed' ? 'See the message above' : p.intake.client_email}
+              state={stopState.sent}
+              sub={p.status === 'sent' ? (p.client_link_revoked ? 'Link withdrawn' : lastView ? `Opened ${timeAgo(lastView.created_at)} ago` : `${shortDate(p.sent_at)} · not opened`) : p.status === 'delivery_failed' ? 'Not delivered' : ''}
             />
-            <NextAction
-              p={p}
-              me={me}
-              hasDraft={sections.length === 6}
-              blockers={block}
-              busy={busy}
-              pdfFailed={Boolean(pdfFailed)}
-              act={act}
-              approveNow={approveNow}
-            />
-          </div>
-        </header>
-
-        <Commitments
-          p={p}
-          sections={sections}
-          gaps={gaps}
-          block={block}
-          onShow={() => {
-            const first = sections.find((s) => s.flags.some(isBlocking));
-            if (first) {
-              setOpen(first.key);
-              document.getElementById(`sec-${first.key}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            } else document.getElementById('intake')?.setAttribute('open', '');
-          }}
-        />
-
-        <div className="sections">
-          {drafting && (
-            <div className="drafting" role="status" aria-live="polite">
-              <strong>Claude is drafting</strong>
-              <span className="bar" aria-hidden />
-              <Elapsed />
-            </div>
-          )}
-          {!drafting && sections.length === 0 && (
-            <Note title="No draft yet.">
-              <span>{isSales ? 'Use “Draft with Claude” on the route above.' : 'The salesperson has not drafted this proposal yet.'}</span>
-            </Note>
-          )}
-          {sections.map((s) => (
-            <SectionModule
-              key={s.key}
-              s={s}
-              p={p}
-              isOpen={open === s.key}
-              dimmed={open !== null && open !== s.key}
-              toggle={() => setOpen(open === s.key ? null : s.key)}
-              editable={editable && !busy}
-              busy={busy}
-              act={act}
-            />
-          ))}
-        </div>
-
-        <IntakePanel p={p} gaps={gaps} editable={editable && !busy} act={act} />
-
-        <details className="log">
-          <summary>
-            <span className="label">Log</span>
-            <span className="muted small">{events.length} entries · latest {events[0] ? `${timeAgo(events[0].created_at)} ago` : 'none'}</span>
-            {events.some((e) => e.outcome === 'failed') && <span className="chip failed">{events.filter((e) => e.outcome === 'failed').length} failed</span>}
-          </summary>
-          <ol>
-            {events.map((e) => (
-              <li key={e.id} className={e.outcome}>
-                <span className="muted">{clock(e.created_at)}</span>
-                <span className="label">{e.step.replace('_', ' ')} · {e.outcome}</span>
-                <span>
-                  <span className="msg">{e.message}</span>
-                  {e.action && <span className="muted"> {e.action}</span>}
-                  {e.actor_id && <span className="muted small"> · {people.get(e.actor_id)?.full_name}</span>}
-                </span>
-              </li>
-            ))}
           </ol>
-        </details>
-      </article>
+
+          <div className="sections">
+            {drafting && (
+              <div className="drafting" role="status" aria-live="polite">
+                <strong>Claude is drafting</strong>
+                <span className="bar" aria-hidden />
+                <Elapsed />
+              </div>
+            )}
+            {!drafting && sections.length === 0 && (
+              <Note title="No draft yet.">
+                <span>{isSales ? 'Use “Draft with Claude” in the summary.' : 'The salesperson has not drafted this proposal yet.'}</span>
+              </Note>
+            )}
+            {sections.map((s) => (
+              <SectionModule
+                key={s.key}
+                s={s}
+                p={p}
+                isOpen={open === s.key}
+                dimmed={open !== null && open !== s.key}
+                toggle={() => setOpen(open === s.key ? null : s.key)}
+                editable={editable && !busy}
+                busy={busy}
+                act={act}
+              />
+            ))}
+          </div>
+
+          <IntakePanel p={p} gaps={gaps} editable={editable && !busy} act={act} />
+
+          <details className="drawer">
+            <summary>
+              <span className="drawer-title">Log</span>
+              <span className="muted small">{events.length} entries · latest {events[0] ? `${timeAgo(events[0].created_at)} ago` : 'none'}</span>
+              {events.some((e) => e.outcome === 'failed') && <span className="alert-text small">{events.filter((e) => e.outcome === 'failed').length} failed</span>}
+            </summary>
+            <ol className="log">
+              {events.map((e) => (
+                <li key={e.id} className={e.outcome}>
+                  <span className="when">{clock(e.created_at)}</span>
+                  <span className="what">{e.step.replace('_', ' ')} · {e.outcome}</span>
+                  <span>
+                    <span className="msg">{e.message}</span>
+                    {e.action && <span className="muted"> {e.action}</span>}
+                    {e.actor_id && <span className="muted small"> · {people.get(e.actor_id)?.full_name}</span>}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </div>
+      </div>
       {(sendFailed || pdfFailed) && !failure && (
         <span className="visually-hidden">{(sendFailed ?? pdfFailed)!.message}</span>
       )}
@@ -241,18 +229,47 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
   );
 }
 
-function Stop({ label, state, fill, sub, stock }: { label: string; state: 'todo' | 'current' | 'done' | 'suspended'; fill: ReactNode; sub?: ReactNode; stock?: string }) {
+function Stop({ label, state, sub }: { label: string; state: 'todo' | 'current' | 'done' | 'suspended'; sub?: ReactNode }) {
   return (
-    <div className={`stop ${state}`} style={stock ? ({ ['--stock' as string]: stock } as React.CSSProperties) : undefined} aria-current={state === 'current' ? 'step' : undefined}>
-      <span className="label">
+    <li className={`stop ${state}`} aria-current={state === 'current' ? 'step' : undefined}>
+      <span className="stop-word">
         {label}
         {state === 'done' && <Check className="icon tick" />}
         {state === 'suspended' && <span className="visually-hidden"> (stopped)</span>}
       </span>
-      <div className="fill">{fill}</div>
-      {sub && <div className="sub">{sub}</div>}
-    </div>
+      {sub && <span className="stop-sub">{sub}</span>}
+    </li>
   );
+}
+
+/** The approval line sits under the facts, in the label's own type. An edit after approval strikes it;
+ *  the alert line stays until someone has seen it. */
+function Seal({ p, approverName, voided, pressed }: { p: ProposalRow; approverName?: string; voided: boolean; pressed: boolean }) {
+  const key = `koya-void-seen-${p.id}-${p.version}`;
+  const [seen, setSeen] = useState(() => (typeof localStorage !== 'undefined' ? localStorage.getItem(key) === '1' : false));
+  useEffect(() => setSeen(localStorage.getItem(key) === '1'), [key]);
+  if (p.approved_at && approverName) {
+    return (
+      <div className={`seal${pressed ? ' pressed' : ''}`}>
+        <span className="seal-word"><Check /> Approved</span>
+        <span className="muted">{approverName} · {longDate(p.approved_at)}</span>
+      </div>
+    );
+  }
+  if (voided) {
+    return (
+      <div className="seal void">
+        <span className="seal-word"><s>Approved</s> <span className="alert-text">no longer counts</span></span>
+        {!seen && (
+          <span className="alert-text">
+            The text changed after approval, so it needs approving again.{' '}
+            <button className="linkish" onClick={() => { localStorage.setItem(key, '1'); setSeen(true); }}>Got it</button>
+          </span>
+        )}
+      </div>
+    );
+  }
+  return null;
 }
 
 function NextAction(props: {
@@ -264,6 +281,8 @@ function NextAction(props: {
   pdfFailed: boolean;
   act: (label: string, path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
   approveNow: () => Promise<void>;
+  showFirst: () => void;
+  sections: SectionData[];
 }) {
   const { p, me, hasDraft, blockers: block, busy, act } = props;
   const [confirmSend, setConfirmSend] = useState(false);
@@ -279,12 +298,19 @@ function NextAction(props: {
         {busy === 'generate' ? 'Drafting…' : <>Draft with Claude <Arrow /></>}
       </button>
     ) : (
-      <>
-        <button className="btn primary" disabled={!!busy || block.length > 0} onClick={() => act('submit', '/api/transition', { ...base, action: 'submit' })}>
-          Send for approval <Arrow />
-        </button>
-        <span className="why">{block.length ? `Blocked: ${block[0]}${block.length > 1 ? ` (+${block.length - 1} more)` : ''}` : 'Any approver can review it.'}</span>
-      </>
+      block.length > 0 ? (
+        <>
+          <button className="btn primary" onClick={props.showFirst}>Go to the first open item <Arrow /></button>
+          <span className="why">{openSummary(p, props.sections)} Send for approval unlocks once they’re resolved.</span>
+        </>
+      ) : (
+        <>
+          <button className="btn primary" disabled={!!busy} onClick={() => act('submit', '/api/transition', { ...base, action: 'submit' })}>
+            Send for approval <Arrow />
+          </button>
+          <span className="why">Any approver can review it.</span>
+        </>
+      )
     );
   } else if (p.status === 'in_review') {
     if (me.role === 'approver' && p.owner_id !== me.user_id) {
@@ -318,7 +344,7 @@ function NextAction(props: {
     } else if (confirmSend) {
       body = (
         <>
-          <span className="why">Email {p.intake.client_name} at <span className="typed">{p.intake.client_email}</span>? This can’t be unsent.</span>
+          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.</span>
           <div className="row-actions">
             <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? 'Sending…' : <>Send now <Send /></>}</button>
             <button className="btn quiet" onClick={() => setConfirmSend(false)}>Cancel</button>
@@ -347,33 +373,57 @@ function NextAction(props: {
   return <div className="next">{body}</div>;
 }
 
-function Commitments({ p, sections, gaps, block, onShow }: { p: ProposalRow; sections: SectionData[]; gaps: (keyof Intake)[]; block: string[]; onShow: () => void }) {
+/** The price: its lead amount set very large, the terms after it small. Without a clear amount, size by length. */
+export function PriceFig({ text }: { text: string }) {
+  const { lead, rest } = splitPrice(text);
+  if (!lead) return <dd className={`fig ${text.length <= 22 ? 'xl long' : text.length <= 60 ? 'l' : 'm'}`}>{text}</dd>;
+  return (
+    <dd>
+      <span className={`fig xl${lead.length > 8 ? ' long' : ''}`}>{lead}</span>
+      {rest && <span className="terms">{rest}</span>}
+    </dd>
+  );
+}
+
+/** "4 open items in 3 sections." Same count as the in-tray and the summary; the intake counts as a place when fields are blank. */
+function openSummary(p: ProposalRow, sections: SectionData[]): string {
+  const n = openItemCount(p.intake, sections);
+  const { gaps } = validateIntake(p.intake as unknown as Record<string, unknown>);
+  const secs = sections.filter((s) => s.flags.some(isBlocking)).length;
+  const places = [secs ? `${secs} section${secs > 1 ? 's' : ''}` : '', gaps.length ? 'the intake' : ''].filter(Boolean).join(' and ');
+  return `${n} open item${n === 1 ? '' : 's'}${places ? ` in ${places}` : ''}.`;
+}
+
+function Commitments({ p, sections, gaps, block }: { p: ProposalRow; sections: SectionData[]; gaps: (keyof Intake)[]; block: string[] }) {
   const price = gaps.includes('estimated_pricing') ? null : commitmentOf(sections.find((s) => s.key === 'pricing')?.body) || p.intake.estimated_pricing;
   const time = gaps.includes('proposed_timeline') ? null : commitmentOf(sections.find((s) => s.key === 'timeline')?.body) || p.intake.proposed_timeline;
   const deliverables = sections.find((s) => s.key === 'deliverables');
   const count = deliverables ? deliverables.body.split('\n').filter((l) => l.startsWith('- ')).length : 0;
-  const open = block.length;
+  const open = openItemCount(p.intake, sections);
   return (
-    <section className="commitments" aria-label="What this proposal commits to">
-      <div className="commit">
-        <span className="label">Estimated price</span>
-        {price ? <span className="fig">{price}</span> : <span className="fig gap">Missing</span>}
+    <dl className="facts" aria-label="What this proposal commits to">
+      <div className="fact price">
+        <dt>Estimated price</dt>
+        {price ? <PriceFig text={price} /> : <dd className="fig gap">Missing</dd>}
       </div>
-      <div className="commit">
-        <span className="label">Timeline</span>
-        {time ? <span className="fig">{time}</span> : <span className="fig gap">Missing</span>}
+      <div className="fact">
+        <dt>Timeline</dt>
+        {time ? <dd>{time}</dd> : <dd className="gap">Missing</dd>}
       </div>
-      <div className="commit">
-        <span className="label">Deliverables</span>
-        <span className="fig">{sections.length ? count : '—'}</span>
+      <div className="fact pair">
+        <div>
+          <dt>Deliverables</dt>
+          <dd className="tnum">{sections.length ? count : '—'}</dd>
+        </div>
+        <div className={open ? 'alert' : ''}>
+          <dt>Open items</dt>
+          <dd className="tnum">
+            {sections.length || gaps.length ? open : '—'}
+          </dd>
+        </div>
       </div>
-      <div className={`commit${open ? ' alert' : ''}`}>
-        <span className="label">Open items</span>
-        <span className="fig">{sections.length || gaps.length ? open : '—'}</span>
-        {open > 0 && <button className="linkish" onClick={onShow}>Show the first</button>}
-        {open === 0 && sections.length > 0 && <span className="small muted">Nothing blocks approval</span>}
-      </div>
-    </section>
+      {open === 0 && sections.length > 0 && !p.approved_at && <p className="small muted">Nothing blocks approval.</p>}
+    </dl>
   );
 }
 
@@ -416,11 +466,9 @@ function SectionModule(props: {
   return (
     <section id={`sec-${s.key}`} className={`module${isOpen ? ' is-open' : ''}${dimmed ? ' is-dimmed' : ''}`}>
       <button className="module-row" onClick={toggle} aria-expanded={isOpen} aria-controls={`body-${s.key}`}>
-        <span className={`tab ${tab.cls}`}>{tab.text}</span>
-        <span className="num">{s.position}</span>
         <span className="title">{SECTION_TITLES[s.key]}</span>
-        <span className="first">{regenerating ? 'Rewriting…' : firstLine(s.body)}</span>
-        <span className="origin">{copied ? 'From intake' : s.origin === 'edited' ? 'Edited' : 'Claude'}</span>
+        <span className="first">{regenerating ? 'Rewriting…' : copied ? commitmentOf(s.body) : firstLine(s.body)}</span>
+        <span className={`state ${tab.cls}`}>{tab.cls === 'ok' ? (copied ? 'From intake' : s.origin === 'edited' ? 'Edited' : 'Claude') : tab.text}</span>
       </button>
       {isOpen && (
         <div className="module-body" id={`body-${s.key}`}>
@@ -456,7 +504,7 @@ function SectionModule(props: {
               ) : (
                 <>
                   <label className="visually-hidden" htmlFor={`ins-${s.key}`}>Instruction for Claude (optional)</label>
-                  <input id={`ins-${s.key}`} className="typed" style={{ flex: '1 1 14rem', minWidth: 0, border: 0, borderBottom: '1px solid var(--rule)', padding: '0.5rem 0', background: 'transparent' }} placeholder="Optional: how to change it, e.g. shorter" value={instruction} maxLength={500} onChange={(e) => setInstruction(e.target.value)} />
+                  <input id={`ins-${s.key}`} className="inline-input" placeholder="Optional: how to change it, e.g. shorter" value={instruction} maxLength={500} onChange={(e) => setInstruction(e.target.value)} />
                   <button className="btn" disabled={!!busy} onClick={async () => { if (await act(`regen-${s.key}`, '/api/section', { ...base, action: 'regenerate', instruction })) setInstruction(''); }}>
                     <Redo /> {regenerating ? 'Rewriting…' : 'Regenerate this section'}
                   </button>
@@ -522,13 +570,15 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
   const changed = (Object.keys(INTAKE_LABELS) as (keyof Intake)[]).filter((k) => values[k] !== p.intake[k]);
   const check = validateIntake(values as unknown as Record<string, unknown>);
   return (
-    <details className="log" id="intake" open={gaps.length > 0 ? true : undefined}>
+    <details className="drawer" id="intake" open={gaps.length > 0 ? true : undefined}>
       <summary>
-        <span className="label">Intake and supporting material</span>
+        <span className="drawer-title">Intake and supporting material</span>
         <span className="muted small">{gaps.length ? `${gaps.length} blank field${gaps.length > 1 ? 's' : ''}: fill ${gaps.length > 1 ? 'them' : 'it'} here` : 'As entered after the call'}</span>
       </summary>
-      <div className="form" style={{ padding: '0 var(--pad) var(--pad)' }}>
+      <div className="form compact">
         <fieldset>
+          <legend className="visually-hidden">Intake</legend>
+          <div className="fields">
           {(Object.keys(INTAKE_LABELS) as (keyof Intake)[]).map((k) => (
             <label key={k} className={`field${['client_needs_summary', 'recommended_services'].includes(k) ? ' wide' : ''}${check.errors[k] ? ' has-error' : ''}`}>
               <span className="label">{INTAKE_LABELS[k]}</span>
@@ -556,6 +606,7 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
               </ul>
             )}
           </div>
+          </div>
         </fieldset>
         {editable && (
           <div className="row-actions">
@@ -576,6 +627,6 @@ function Elapsed() {
     const t = setInterval(() => setS((x) => x + 1), 1000);
     return () => clearInterval(t);
   }, []);
-  return <span className="typed">{s}s · usually 20–60 s</span>;
+  return <span className="muted tnum">{s}s · usually 20–60 s</span>;
 }
 

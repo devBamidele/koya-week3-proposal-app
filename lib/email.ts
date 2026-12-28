@@ -1,23 +1,24 @@
 // Client delivery email, built from the Koya client email template, sent through Resend.
 import { Resend } from 'resend';
 import { AppError } from './errors.js';
+import { splitPrice } from './price.js';
 import type { Intake } from './types.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-// Email-safe version of the app's look: office-white ground, white sheet, ink rules, typed fills, and
-// the price and timeline on the approved (mint) stock with the violet stamp. Web fonts don't load reliably
-// in email clients, so each face falls back to its nearest system font.
-const C = { ground: '#eef0ec', sheet: '#ffffff', ink: '#1c2230', slate: '#4a5568', rule: '#c3cad3', approved: '#bfe2c9', stamp: '#5b3fa8' };
-const SANS = "Archivo,'Helvetica Neue',Arial,sans-serif";
-const TYPED = "'Courier Prime','Courier New',Courier,monospace";
-const SERIF = "'Noto Serif',Georgia,'Times New Roman',serif";
+// Email-safe version of the app's gallery look: warm white ground, ink, stone, hairlines, the price amount set
+// large with its terms beneath, and the one red dot for "issued". Web fonts don't load reliably in email
+// clients, so Hanken Grotesk falls back to Helvetica/Arial and Newsreader to Georgia.
+const C = { ground: '#fbfaf7', ink: '#141414', ink2: '#34312d', stone: '#66615a', rule: '#e4e0d9', red: '#c8102e' };
+const SANS = "'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif";
+const SERIF = "Newsreader,Georgia,'Times New Roman',serif";
 
 export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string) {
   const subject = `Proposal for ${intake.company_name} (${ref})`;
   const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
   const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
-  const issued = approvedAt ? new Date(approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+  const { lead, rest } = splitPrice(price);
+  const issued = approvedAt ? new Date(approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
 
   // Plain-text part: the client email template, word for word, plus the two key facts.
   const text = `Hi ${intake.client_name},
@@ -41,54 +42,56 @@ Best regards,
 ${intake.salesperson_name}
 Koya Talent`;
 
-  const p = (t: string) => `<p style="margin:0 0 16px;font-family:${SERIF};font-size:16px;line-height:1.65;color:${C.ink}">${t}</p>`;
-  const label = (t: string) => `<div style="font-family:${SANS};font-size:10px;line-height:1.3;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;color:${C.ink};margin:0 0 6px">${t}</div>`;
-  const fig = (t: string) => `<div style="font-family:${TYPED};font-size:16px;line-height:1.35;font-weight:bold;color:${C.ink}">${esc(t)}</div>`;
+  const p = (t: string) => `<p style="margin:0 0 16px;font-family:${SERIF};font-size:17px;line-height:1.6;color:${C.ink}">${t}</p>`;
+  const label = (t: string) => `<div style="font-family:${SANS};font-size:13px;line-height:1.3;color:${C.stone};margin:0 0 6px">${t}</div>`;
+  const row = (inner: string, last = false) => `<tr><td style="padding:16px 0 18px;border-bottom:1px solid ${last ? C.ink : C.rule}">${inner}</td></tr>`;
+  const priceBlock = lead
+    ? `<div style="font-family:${SANS};font-size:${lead.length > 8 ? 40 : 56}px;line-height:1.05;letter-spacing:-1px;color:${C.ink}">${esc(lead)}</div>${rest ? `<div style="font-family:${SANS};font-size:15px;line-height:1.45;color:${C.ink2};margin-top:8px">${esc(rest)}</div>` : ''}`
+    : `<div style="font-family:${SANS};font-size:18px;line-height:1.4;color:${C.ink}">${esc(price)}</div>`;
 
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><title>${esc(subject)}</title>
 <style>
-@media (max-width:540px){ .sheet{padding:24px 20px !important} .col{display:block !important;width:auto !important;border-left:0 !important} .col + .col{border-top:1px solid ${C.ink} !important} h1{font-size:22px !important} }
+@media (max-width:540px){ .sheet{padding:28px 20px !important} h1{font-size:28px !important} }
 </style></head>
 <body style="margin:0;padding:0;background:${C.ground}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(`${ref}: ${price}. ${time}`)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.ground}"><tr><td align="center" style="padding:28px 12px">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${C.sheet};border:1px solid ${C.rule}">
-<tr><td class="sheet" style="padding:40px 44px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.ground}"><tr><td align="center" style="padding:12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${C.ground}">
+<tr><td class="sheet" style="padding:36px 32px 28px">
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom:2px solid ${C.ink}"><tr>
-    <td style="padding:0 0 10px;font-family:${SANS};font-size:11px;font-weight:bold;letter-spacing:0.08em;color:${C.ink}">KOYA TALENT</td>
-    <td align="right" style="padding:0 0 10px;font-family:${TYPED};font-size:16px;font-weight:bold;color:${C.ink}">${esc(ref)}</td>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom:1px solid ${C.rule}"><tr>
+    <td style="padding:0 0 14px;font-family:${SANS};font-size:15px;font-weight:600;color:${C.ink}">Koya Talent</td>
+    <td align="right" style="padding:0 0 14px;font-family:${SANS};font-size:13px;color:${C.stone}">${esc(ref)}</td>
   </tr></table>
 
-  <h1 style="margin:28px 0 22px;font-family:${SANS};font-size:26px;line-height:1.2;font-weight:bold;letter-spacing:-0.01em;color:${C.ink}">Proposal for ${esc(intake.company_name)}</h1>
+  <h1 style="margin:40px 0 10px;font-family:${SERIF};font-size:34px;line-height:1.1;font-weight:normal;letter-spacing:-0.3px;color:${C.ink}">Proposal for ${esc(intake.company_name)}</h1>
+  <p style="margin:0 0 28px;font-family:${SERIF};font-style:italic;font-size:17px;line-height:1.4;color:${C.stone}">for ${esc(intake.client_name)}</p>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.ink}">
+    ${row(`${label('Estimated price')}${priceBlock}`)}
+    ${row(`${label('Timeline')}<div style="font-family:${SANS};font-size:15px;line-height:1.5;color:${C.ink}">${esc(time)}</div>`, !issued)}
+    ${issued ? row(`${label('Issued')}<div style="font-family:${SANS};font-size:15px;line-height:1.5;color:${C.ink}"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${C.red};margin-right:8px;vertical-align:1px"></span>${esc(issued)}</div>`, true) : ''}
+  </table>
+
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 32px"><tr>
+    <td style="background:${C.ink};border-radius:2px"><a href="${esc(link)}" style="display:inline-block;padding:15px 24px;font-family:${SANS};font-size:15px;font-weight:600;color:${C.ground};text-decoration:none">View proposal ${esc(ref)} &rarr;</a></td>
+  </tr></table>
 
   ${p(`Hi ${esc(intake.client_name)},`)}
   ${p('Thanks again for taking the time to speak with us. Based on our conversation, we have put together a customized proposal for your review.')}
-
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 0;background:${C.approved};border:1px solid ${C.ink}"><tr>
-    <td class="col" width="50%" valign="top" style="width:50%;padding:14px 16px 16px">${label('Estimated price')}${fig(price)}</td>
-    <td class="col" width="50%" valign="top" style="width:50%;padding:14px 16px 16px;border-left:1px solid ${C.ink}">${label('Timeline')}${fig(time)}</td>
-  </tr></table>
-  ${issued ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="right" style="padding:8px 0 0">
-    <span style="display:inline-block;padding:4px 8px;border:2px solid ${C.stamp};outline:1px solid ${C.stamp};outline-offset:2px;font-family:${SANS};font-size:10px;font-weight:bold;letter-spacing:0.1em;color:${C.stamp}">APPROVED FOR ISSUE <span style="font-family:${TYPED};font-weight:normal;letter-spacing:0">${esc(issued)}</span></span>
-  </td></tr></table>` : ''}
-
-  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 26px"><tr>
-    <td style="background:${C.ink}"><a href="${esc(link)}" style="display:inline-block;padding:13px 20px;font-family:${SANS};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none">View proposal ${esc(ref)} &rarr;</a></td>
-  </tr></table>
-
   ${p('This document outlines the project scope, timeline, pricing details, and recommended approach.')}
   ${p('If you have any questions or would like to make adjustments, feel free to reach out. We are happy to iterate with you.')}
   ${p('Looking forward to hearing your thoughts.')}
-  <p style="margin:24px 0 0;font-family:${SERIF};font-size:16px;line-height:1.6;color:${C.ink}">Best regards,</p>
-  <p style="margin:12px 0 0;font-family:${SERIF};font-size:16px;line-height:1.5;font-weight:bold;color:${C.ink}">${esc(intake.salesperson_name)}</p>
-  <p style="margin:0;font-family:${SERIF};font-size:16px;line-height:1.5;color:${C.slate}">Koya Talent</p>
+  <p style="margin:24px 0 0;font-family:${SERIF};font-size:17px;line-height:1.6;color:${C.ink}">Best regards,</p>
+  <p style="margin:12px 0 0;font-family:${SERIF};font-size:17px;line-height:1.5;font-weight:bold;color:${C.ink}">${esc(intake.salesperson_name)}</p>
+  <p style="margin:0;font-family:${SERIF};font-size:17px;line-height:1.5;color:${C.stone}">Koya Talent</p>
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:36px;border-top:1px solid ${C.rule}"><tr>
+    <td style="padding:16px 0 0;font-family:${SANS};font-size:12px;line-height:1.55;color:${C.stone}">Reply to this email to reach ${esc(intake.salesperson_name)}.<br>If the button does not work, copy this link: <span style="word-break:break-all;color:${C.ink}">${esc(link)}</span></td>
+  </tr></table>
 
 </td></tr></table>
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px"><tr>
-  <td style="padding:16px 8px;font-family:${SANS};font-size:12px;line-height:1.5;color:${C.slate};text-align:center">Reply to this email to reach ${esc(intake.salesperson_name)}.<br>If the button does not work, copy this link: <span style="font-family:${TYPED};word-break:break-all;color:${C.ink}">${esc(link)}</span></td>
-</tr></table>
 </td></tr></table>
 </body></html>`;
   return { subject, text, html };

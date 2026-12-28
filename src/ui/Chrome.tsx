@@ -8,14 +8,14 @@ import { Alert, Info } from './Icons';
 export function TopBar({ me }: { me: Profile }) {
   return (
     <header className="topbar">
-      <Link to="/" className="mark">Koya Talent · Proposals</Link>
+      <Link to="/" className="mark">Koya Talent<span className="mark-sub">Proposals</span></Link>
       <nav aria-label="Main">
         <NavLink to="/" end>In-tray</NavLink>
         {me.role === 'sales' && <NavLink to="/new">New proposal</NavLink>}
       </nav>
       <div className="who">
-        <span>
-          {me.full_name} <span className="muted small">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
+        <span className="small">
+          {me.full_name} <span className="muted">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
         </span>
         <button className="btn quiet" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </div>

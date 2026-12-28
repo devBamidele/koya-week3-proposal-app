@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { longDate, commitmentOf } from '../lib/format';
-
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 import { Download } from '../ui/Icons';
-import { Prose } from './ProposalPage';
+import { PriceFig, Prose } from './ProposalPage';
 
 interface ClientDoc {
   ref: string;
@@ -42,7 +40,7 @@ export function ClientProposal() {
     return (
       <main className="client">
         <div className="state" role="alert">
-          <span className="label">Koya Talent</span>
+          <span className="mark">Koya Talent</span>
           <h1>{problem.message}</h1>
           {problem.action && <p>{problem.action}</p>}
         </div>
@@ -56,45 +54,61 @@ export function ClientProposal() {
 
   return (
     <main className="client">
-      <article className="doc">
-        <header className="masthead">
-          <span className="label" style={{ color: 'var(--ink)', fontWeight: 700 }}>Koya Talent</span>
-          <span className="ref">{doc.ref}</span>
-        </header>
-        <h1>Proposal for {doc.company_name}</h1>
-        <div className="meta">
-          <div><span className="label">Prepared for</span><span className="typed">{doc.client_name}</span></div>
-          <div><span className="label">Prepared by</span><span className="typed">{doc.salesperson_name}</span></div>
-          <div><span className="label">Date of call</span><span className="typed">{doc.date_of_call ? longDate(doc.date_of_call) : '—'}</span></div>
-          <div><span className="label">Issued</span><span className="typed">{longDate(doc.issued)}</span></div>
-        </div>
-        <div className="terms">
-          <div><span className="label">Estimated price</span><span className="fig">{price}</span></div>
-          <div><span className="label">Timeline</span><span className="fig">{time}</span></div>
-          {doc.issued && (
-            <span className="stamp" aria-label={`Approved for issue on ${longDate(doc.issued)}`}>
-              Approved for issue <span className="typed">{shortDate(doc.issued)}</span>
-            </span>
-          )}
-        </div>
-        {doc.pdfUrl && (
-          <div className="actions">
+      <header className="client-bar">
+        <span className="mark">Koya Talent</span>
+        <span className="muted small tnum">{doc.ref}</span>
+      </header>
+      <div className="room">
+        <aside className="wall-label" aria-label="Proposal summary">
+          <h1 className="company">Proposal for {doc.company_name}</h1>
+          <p className="for">
+            for {doc.client_name}
+            <br />
+            from {doc.salesperson_name}, Koya Talent
+          </p>
+          <dl className="facts">
+            <div className="fact price">
+              <dt>Estimated price</dt>
+              <PriceFig text={price} />
+            </div>
+            <div className="fact">
+              <dt>Timeline</dt>
+              <dd>{time}</dd>
+            </div>
+            <div className="fact pair">
+              <div>
+                <dt>Date of call</dt>
+                <dd>{doc.date_of_call ? longDate(doc.date_of_call) : '—'}</dd>
+              </div>
+              <div>
+                <dt>Issued</dt>
+                <dd>
+                  {doc.issued && <span className="red-dot" aria-hidden />}
+                  {longDate(doc.issued)}
+                </dd>
+              </div>
+            </div>
+          </dl>
+          {doc.issued && <p className="small muted issued-note">Approved for issue by Koya Talent. This page shows only the approved version.</p>}
+          {doc.pdfUrl && (
             <a className="btn primary" href={doc.pdfUrl}><Download /> Download PDF</a>
+          )}
+        </aside>
+        <article className="room-sheet doc">
+          {doc.sections.map((s) => (
+            <section key={s.key}>
+              <h2>{s.title}</h2>
+              <Prose body={s.body} />
+            </section>
+          ))}
+          <div className="signoff">
+            <p>Warm regards,</p>
+            <p className="name">{doc.salesperson_name}</p>
+            <p className="muted">Koya Talent</p>
           </div>
-        )}
-        {doc.sections.map((s, i) => (
-          <section key={s.key}>
-            <h2><span className="n">{i + 1}</span>{s.title}</h2>
-            <Prose body={s.body} />
-          </section>
-        ))}
-        <div className="signoff">
-          <p>Warm regards,</p>
-          <p style={{ marginTop: '1rem', fontWeight: 700 }}>{doc.salesperson_name}</p>
-          <p className="muted">Koya Talent</p>
-        </div>
-      </article>
-      <p className="foot">Questions? Reply to the email this link came in, and {doc.salesperson_name} will get back to you.</p>
+          <p className="foot small muted">Questions? Reply to the email this link came in, and {doc.salesperson_name} will get back to you.</p>
+        </article>
+      </div>
     </main>
   );
 }

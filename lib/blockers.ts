@@ -15,3 +15,10 @@ export function blockers(intake: Intake, sections: { key: SectionKey; flags: Fla
   }
   return out;
 }
+
+/** How many separate things need resolving: each blank intake field plus each unresolved blocking flag.
+ *  The in-tray and the proposal page both use this, so their counts always match. */
+export function openItemCount(intake: Intake, sections: { flags: Flag[] }[]): number {
+  const { gaps } = validateIntake(intake as unknown as Record<string, unknown>);
+  return gaps.length + sections.reduce((n, s) => n + s.flags.filter(isBlocking).length, 0);
+}

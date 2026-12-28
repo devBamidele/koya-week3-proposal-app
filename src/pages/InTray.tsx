@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { loadList, type Profile, type ProposalRow } from '../lib/data';
-import { timeAgo } from '../lib/format';
+import { splitPrice, timeAgo } from '../lib/format';
 import { needsMe, STAGE, withWhom } from '../lib/stage';
 import { Note } from '../ui/Chrome';
 import { Plus } from '../ui/Icons';
@@ -35,6 +35,7 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
   return (
     <main>
       <div className="tray-head">
+        <h1 className="page-title">Proposals</h1>
         <div className="filters" role="group" aria-label="Show">
           <button aria-pressed={filter === 'mine'} onClick={() => setFilter('mine')}>Needs me ({counts.mine})</button>
           <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>All open ({counts.open})</button>
@@ -46,23 +47,23 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
       </div>
 
       {rows === null ? (
-        <p className="muted" aria-live="polite">Loading the register…</p>
+        <p className="muted" aria-live="polite">Loading proposals…</p>
       ) : shown.length === 0 ? (
-        <div className="empty sheet">
-          <h1>{filter === 'mine' ? 'Nothing needs you right now.' : filter === 'sent' ? 'Nothing has been sent yet.' : 'No open proposals.'}</h1>
+        <div className="empty">
+          <h2>{filter === 'mine' ? 'Nothing needs you right now.' : filter === 'sent' ? 'Nothing has been sent yet.' : 'No open proposals.'}</h2>
           <p className="muted">
             {me.role === 'sales' ? 'Start a proposal from your discovery-call notes.' : 'Proposals appear here when a salesperson sends one for approval.'}
           </p>
           {me.role === 'sales' && <Link className="btn primary" to="/new"><Plus /> New proposal</Link>}
         </div>
       ) : (
-        <table className="register">
+        <table className="pricelist">
           <caption className="visually-hidden">Proposals</caption>
           <thead>
             <tr>
               <th scope="col">Ref</th>
               <th scope="col">Client</th>
-              <th scope="col">Value</th>
+              <th scope="col" className="num">Price</th>
               <th scope="col">Stage</th>
               <th scope="col">With</th>
               <th scope="col">Since</th>
@@ -76,12 +77,12 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
               return (
                 <tr key={p.id} onClick={() => navigate(`/proposals/${p.id}`)}>
                   <td className="ref" data-label="Ref"><Link to={`/proposals/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.ref}</Link></td>
-                  <td data-label="Client">{p.intake.company_name}<div className="small muted">{p.intake.client_name}</div></td>
-                  <td className="value" data-label="Value">{p.intake.estimated_pricing || <span className="muted">Not set</span>}</td>
-                  <td data-label="Stage"><span className={`chip${st.failed ? ' failed' : ''}`} style={{ ['--stock' as string]: st.stock }}>{st.word}</span></td>
+                  <td data-label="Client" className="client-cell"><span className="co">{p.intake.company_name}</span><span className="small muted">{p.intake.client_name}</span></td>
+                  <td className="value" data-label="Price"><PriceCell text={p.intake.estimated_pricing} /></td>
+                  <td data-label="Stage"><span className={`stage-word ${st.tone}`}>{st.word}</span></td>
                   <td data-label="With">{withWhom(p, people)}</td>
                   <td data-label="Since" className="muted">{timeAgo(p.updated_at)}</td>
-                  <td data-label="Open items">
+                  <td data-label="Open items" className={open === null ? 'not-drafted' : undefined}>
                     {open === null ? <span className="muted small">Not drafted</span> : <span className={`open-items${open ? ' has' : ''}`}>{open}</span>}
                   </td>
                 </tr>
@@ -92,4 +93,11 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
       )}
     </main>
   );
+}
+
+/** The list shows the amount only, as a figure; the full terms are one hover away and on the proposal itself. */
+function PriceCell({ text }: { text: string }) {
+  if (!text.trim()) return <span className="muted">Not set</span>;
+  const { lead, rest } = splitPrice(text);
+  return <span className={lead ? 'figure' : 'figure words'} title={text}>{lead || rest}</span>;
 }

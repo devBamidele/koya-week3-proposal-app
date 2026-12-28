@@ -28,3 +28,5 @@ export function commitmentOf(body: string | undefined): string {
   const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
   return lines[1] ?? lines[0] ?? '';
 }
+
+export { splitPrice } from '../../lib/price';

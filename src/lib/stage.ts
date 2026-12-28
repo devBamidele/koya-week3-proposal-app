@@ -2,13 +2,14 @@ import type { Status } from '../../lib/types';
 import type { Profile, ProposalRow } from './data';
 import { firstName } from './format';
 
-export const STAGE: Record<Status, { word: string; stock: string; failed?: boolean }> = {
-  draft: { word: 'Draft', stock: 'var(--stock-draft)' },
-  changes_requested: { word: 'Changes asked', stock: 'var(--stock-draft)' },
-  in_review: { word: 'In review', stock: 'var(--stock-review)' },
-  approved: { word: 'Approved', stock: 'var(--stock-approved)' },
-  sent: { word: 'Sent', stock: 'var(--stock-sent)' },
-  delivery_failed: { word: 'Send failed', stock: 'var(--red-wash)', failed: true },
+/** Stage words. Tone: "sent" carries the one red dot; "alert" is for anything that stopped. */
+export const STAGE: Record<Status, { word: string; tone: 'quiet' | 'live' | 'done' | 'sent' | 'alert'; failed?: boolean }> = {
+  draft: { word: 'Draft', tone: 'live' },
+  changes_requested: { word: 'Changes asked', tone: 'alert' },
+  in_review: { word: 'In review', tone: 'live' },
+  approved: { word: 'Approved', tone: 'done' },
+  sent: { word: 'Sent', tone: 'sent' },
+  delivery_failed: { word: 'Send failed', tone: 'alert', failed: true },
 };
 
 /** Whose desk the proposal is on, in a few words. */

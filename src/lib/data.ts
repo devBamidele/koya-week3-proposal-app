@@ -1,3 +1,4 @@
+import { openItemCount } from '../../lib/blockers';
 // Reads go straight to Supabase with the signed-in user's session; row-level security only lets team members read.
 import type { Flag, Intake, Role, SectionKey, Status, SupportingDoc } from '../../lib/types';
 import { supabase } from './supabase';
@@ -64,13 +65,14 @@ export async function loadList(): Promise<(ProposalRow & { openItems: number; se
     sb().from('proposal_sections').select('proposal_id, flags'),
   ]);
   if (error || sErr) throw error ?? sErr;
-  const open = new Map<string, number>();
-  const count = new Map<string, number>();
+  const byProposal = new Map<string, { flags: Flag[] }[]>();
   for (const s of (secs ?? []) as { proposal_id: string; flags: Flag[] }[]) {
-    open.set(s.proposal_id, (open.get(s.proposal_id) ?? 0) + s.flags.filter((f) => f.blocking && !f.confirmed).length);
-    count.set(s.proposal_id, (count.get(s.proposal_id) ?? 0) + 1);
+    byProposal.set(s.proposal_id, [...(byProposal.get(s.proposal_id) ?? []), s]);
   }
-  return (data as ProposalRow[]).map((p) => ({ ...p, openItems: open.get(p.id) ?? 0, sectionCount: count.get(p.id) ?? 0 }));
+  return (data as ProposalRow[]).map((p) => {
+    const sections = byProposal.get(p.id) ?? [];
+    return { ...p, openItems: openItemCount(p.intake, sections), sectionCount: sections.length };
+  });
 }
 
 export async function loadProposal(id: string) {

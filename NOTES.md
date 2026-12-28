@@ -225,8 +225,21 @@ The client receives the approved copy, so all three client-facing pieces use the
   - The two simultaneous sends both returned 200: the second arrived after the first had finished and was answered "already sent".
   - Result: one delivery row, one email, and the client link points at the live domain.
 
-### Design: to revisit (user, 28 Dec)
-After seeing the restyled PDF and email, the user doesn't like the routing-slip design and wants to try a different direction. This is parked until the tests and the model trial are done; then rerun Impeccable for a new direction, covering the app, the client page, the PDF and the email together.
+### Design: replaced with the gallery world (28 Dec)
+After seeing it built, the user didn't like the routing-slip design: **old-fashioned, typewriter text, too plain and flat** (colours were not the complaint). Wanted feel for the client: **premium consultancy**.
+
+- **How it was chosen:** Impeccable's direction round, run twice. The first hand (a precision-instrument look) was re-rolled; the user then took the roll's **Contemporary Gallery** world over my pick (an architect's issue sheet), two challengers and the standard proposal-tool look.
+- **The idea in one line:** each proposal is a work on view in a gallery; its *wall label* states the facts (price, timeline, deliverables, open items) and the room stays quiet around it.
+- **What changed everywhere (app, client page, PDF, email):** warm gallery white, ink and stone; hairlines instead of boxes; Hanken Grotesk for labels and figures, Newsreader serif for anything a client reads; the price amount set very large with its terms beneath; **one red dot means sent/issued**; an ochre colour only for things that stopped.
+- **Why it helps the grade (Week 2 feedback):** key numbers come first on every screen, with the detail one click away; sections stay one line until opened.
+- **Kept from before:** every function, the copy, the approval rules. The approval mark is now a small seal by the price; an edit after approval strikes it and shows a warning that stays until someone clicks "Got it".
+
+| # | First failure found while building | Root cause | Fix |
+|---|---|---|---|
+| D1 | The in-tray said 4 open items for KT-0001; its page said 3 | Two different counts: the list counted flagged items, the page counted sections with problems (and ignored blank intake fields) | One shared function counts items (blank intake fields + unresolved flags); both screens use it |
+| D2 | A long price ("£18,500 fixed fee, 50% on signature…") was set at one middling size | Price shown as one string | One shared rule (`lib/price.ts`) splits the amount from the terms; the app, PDF and email all show the amount large and the terms in full beneath. No clear amount (e.g. "To be confirmed") is shown as written |
+| D3 | PDF: a section that ran onto a new page pushed the next section to the bottom, leaving a near-empty page | The "keep text below its title" rule compared positions on two different pages | Only applied when the section ends on its title's page; a deliverable's name is kept with its first line |
+| D4 | Timeline and Pricing rows previewed "We estimate this project can be completed within:" | The preview took the first line, which for copied sections is the template's lead-in | Copied sections preview the actual commitment line |
 
 ## Live tests 2–7 (28 Dec, local with drills on, plus production for 7g)
 | Test | Result | Evidence |

@@ -122,6 +122,7 @@ export function NewProposal({ me }: { me: Profile }) {
 
   return (
     <main>
+      <h1 className="page-title">New proposal</h1>
       <form className="form" onSubmit={submit} noValidate>
         {failure && <Failure f={failure} onDismiss={() => setFailure(null)} />}
         {failure?.existing && (
@@ -132,26 +133,33 @@ export function NewProposal({ me }: { me: Profile }) {
         )}
         <fieldset>
           <legend>Client</legend>
+          <div className="fields">
           {field('company_name', { required: true, auto: 'organization' })}
           {field('client_name', { required: true, auto: 'name' })}
           {field('client_email', { required: true, type: 'email', auto: 'email' })}
           {field('date_of_call', { type: 'date' })}
           {field('salesperson_name', { required: true, wide: true })}
+          </div>
         </fieldset>
         <fieldset>
           <legend>What they need</legend>
+          <div className="fields">
           {field('client_needs_summary', { wide: true, multi: true })}
           {field('project_scope', { multi: true })}
           {field('goals_and_objectives', { multi: true })}
+          </div>
         </fieldset>
         <fieldset>
           <legend>What we propose</legend>
+          <div className="fields">
           {field('recommended_services', { wide: true, multi: true })}
           {field('proposed_timeline', { multi: true })}
           {field('estimated_pricing', { multi: true })}
+          </div>
         </fieldset>
         <fieldset>
           <legend>Supporting material (optional)</legend>
+          <div className="fields">
           <label className="field wide">
             <span className="label">Call notes or other context</span>
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={40000} />
@@ -173,6 +181,7 @@ export function NewProposal({ me }: { me: Profile }) {
               </ul>
             )}
             <span className="hint">Scanned PDFs (pictures of text) are refused: Claude can only use real text.</span>
+          </div>
           </div>
         </fieldset>
 

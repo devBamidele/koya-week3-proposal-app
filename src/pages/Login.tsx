@@ -20,11 +20,9 @@ export function Login() {
 
   return (
     <main className="frame">
-      <div className="signin sheet">
-        <div className="head">
-          <h1>Koya Talent proposals</h1>
-          <span className="label">Sign in</span>
-        </div>
+      <div className="signin">
+        <div className="mark">Koya Talent<span className="mark-sub">Proposals</span></div>
+        <h1>Sign in</h1>
         <form onSubmit={submit} noValidate>
           <label className="field">
             <span className="label">Email</span>

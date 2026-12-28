@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T00:00:00Z",
+  "title": "Design System: Koya Talent proposals",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "primary", "displayName": "Gallery Ink", "canonical": "#141414", "tonalRamp": ["#141414", "#2a2a2a", "#414141", "#5a5a5a", "#767676", "#949494", "#b8b8b8", "#e6e6e6"] },
+      "ink-soft": { "role": "primary", "displayName": "Soft Ink", "canonical": "#34312d", "tonalRamp": ["#1c1a18", "#34312d", "#4b4742", "#635e58", "#7d7871", "#99948c", "#bcb7b0", "#e9e6e2"] },
+      "ochre-alert": { "role": "secondary", "displayName": "Ochre Alert", "canonical": "#8a4600", "tonalRamp": ["#3a1c00", "#5c2e00", "#8a4600", "#a85d16", "#c27a3a", "#d79d67", "#e9c6a0", "#f7eee2"] },
+      "ochre-wash": { "role": "secondary", "displayName": "Ochre Wash", "canonical": "#f7eee2", "tonalRamp": ["#3a1c00", "#5c2e00", "#8a4600", "#a85d16", "#c27a3a", "#d79d67", "#e9c6a0", "#f7eee2"] },
+      "issued-red": { "role": "tertiary", "displayName": "Issued Red", "canonical": "#c8102e", "tonalRamp": ["#3d0510", "#66091b", "#930c23", "#c8102e", "#e0475b", "#ec7d8a", "#f5b3bb", "#fce6e9"] },
+      "gallery-white": { "role": "neutral", "displayName": "Gallery White", "canonical": "#fbfaf7" },
+      "gallery-white-shade": { "role": "neutral", "displayName": "Gallery White Shade", "canonical": "#f4f2ed" },
+      "paper": { "role": "neutral", "displayName": "Paper", "canonical": "#ffffff" },
+      "stone": { "role": "neutral", "displayName": "Stone", "canonical": "#66615a", "tonalRamp": ["#26241f", "#3f3b36", "#66615a", "#7f7970", "#9c968c", "#cdc7bd", "#e4e0d9", "#fbfaf7"] },
+      "faint": { "role": "neutral", "displayName": "Faint (non-text marks)", "canonical": "#9c968c" },
+      "hairline": { "role": "neutral", "displayName": "Hairline", "canonical": "#e4e0d9" },
+      "hairline-strong": { "role": "neutral", "displayName": "Hairline Strong", "canonical": "#cdc7bd" }
+    },
+    "typographyMeta": {
+      "display-price": { "displayName": "Display Price", "purpose": "The price lead amount only, sized to the wall-label container. PDF 46pt, email 56px." },
+      "display-price-long": { "displayName": "Display Price (long lead)", "purpose": "Price leads longer than 8 characters. PDF 34pt, email 40px." },
+      "headline": { "displayName": "Headline", "purpose": "Company name on the wall label." },
+      "page-title": { "displayName": "Page Title", "purpose": "Screen titles." },
+      "title": { "displayName": "Title", "purpose": "Form legends; client document section headings (500, 1.5rem)." },
+      "reading": { "displayName": "Reading", "purpose": "Section text, editor, client document; max 68ch." },
+      "body": { "displayName": "Body", "purpose": "Interface text and fact values." },
+      "label": { "displayName": "Label", "purpose": "Fact names, table headers, hints, field labels. Sentence case." }
+    },
+    "shadows": [
+      { "name": "focus-ring-field", "value": "0 0 0 1px #141414", "purpose": "Focus on textareas and the editor; single-line inputs use 0 1px 0 0 #141414. The only box-shadows in the system." }
+    ],
+    "motion": [
+      { "name": "ease", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "All transitions: 0.2s colour and border changes, 0.25s module dimming and drawer chevron." },
+      { "name": "settle", "value": "0.6s opacity 0 to 1, translateY(4px) to 0", "purpose": "The approval line arriving." },
+      { "name": "sweep", "value": "1.6s infinite, 1px ink highlight across a hairline", "purpose": "Drafting progress bar." },
+      { "name": "reduced-motion", "value": "durations 0.01ms", "purpose": "prefers-reduced-motion removes all animation and transitions." }
+    ],
+    "breakpoints": [
+      { "name": "stack", "value": "960px" },
+      { "name": "narrow", "value": "640px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one filled button per view: the next action.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Send for approval</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;padding:.55rem 1.05rem;border:1px solid #cdc7bd;border-radius:2px;background:#fff;color:#141414;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:500;font-size:.875rem;line-height:1.2;cursor:pointer;transition:background-color .2s cubic-bezier(.16,1,.3,1),border-color .2s cubic-bezier(.16,1,.3,1)}.ds-btn-primary{background:#141414;border-color:#141414;color:#fbfaf7}.ds-btn-primary:hover{background:#34312d}.ds-btn:focus-visible{outline:2px solid #141414;outline-offset:3px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Paper face with a hairline-strong border; border goes ink on hover.",
+      "html": "<button class=\"ds-btn-secondary\">Request changes</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;min-height:2.5rem;padding:.55rem 1.05rem;border:1px solid #cdc7bd;border-radius:2px;background:#fff;color:#141414;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:500;font-size:.875rem;cursor:pointer;transition:border-color .2s cubic-bezier(.16,1,.3,1)}.ds-btn-secondary:hover{border-color:#141414}.ds-btn-secondary:focus-visible{outline:2px solid #141414;outline-offset:3px}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Cancel, dismiss, sign out.",
+      "html": "<button class=\"ds-btn-quiet\">Cancel</button>",
+      "css": ".ds-btn-quiet{background:transparent;border:1px solid transparent;color:#66615a;padding:.55rem .4rem;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-weight:500;font-size:.875rem;cursor:pointer}.ds-btn-quiet:hover{color:#141414;text-decoration:underline;text-underline-offset:.2em}.ds-btn-quiet:focus-visible{outline:2px solid #141414;outline-offset:3px}"
+    },
+    {
+      "name": "Ruled Input",
+      "kind": "input",
+      "refersTo": "input-ruled",
+      "description": "Single-line field: label above, underline only.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Company name</span><input class=\"ds-input\" placeholder=\"Northwind Ltd\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:.4rem;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif}.ds-field-label{font-size:.8125rem;font-weight:500;color:#34312d}.ds-input{border:0;border-bottom:1px solid #cdc7bd;border-radius:0;background:transparent;padding:.45rem 0;font:inherit;font-size:1rem;color:#141414;transition:border-color .2s cubic-bezier(.16,1,.3,1)}.ds-input::placeholder{color:#66615a}.ds-input:hover{border-color:#66615a}.ds-input:focus{outline:none;border-color:#141414;box-shadow:0 1px 0 0 #141414}"
+    },
+    {
+      "name": "Top Navigation",
+      "kind": "nav",
+      "description": "Wordmark, stone links, ink underline when active, hairline beneath.",
+      "html": "<header class=\"ds-topbar\"><a class=\"ds-mark\">Koya Talent<span>Proposals</span></a><nav><a class=\"ds-active\">In-tray</a><a>New proposal</a></nav></header>",
+      "css": ".ds-topbar{display:flex;align-items:center;gap:2.5rem;min-height:4.5rem;border-bottom:1px solid #e4e0d9;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:.9375rem;color:#141414}.ds-mark{font-weight:600;display:inline-flex;gap:.6rem}.ds-mark span{font-weight:400;color:#66615a}.ds-topbar nav{display:flex;gap:1.75rem}.ds-topbar nav a{color:#66615a;padding:.35rem 0;border-bottom:1px solid transparent;cursor:pointer;transition:color .2s}.ds-topbar nav a:hover{color:#141414}.ds-topbar nav a.ds-active{color:#141414;border-bottom-color:#141414}"
+    },
+    {
+      "name": "Alert Notice",
+      "kind": "card",
+      "refersTo": "notice-alert",
+      "description": "What failed, what to do. Ochre wash, 2px ochre top rule.",
+      "html": "<div class=\"ds-notice\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"square\" width=\"16\" height=\"16\"><path d=\"M8 1.75L15 14H1L8 1.75z\"/><path d=\"M8 6v4M8 11.75v.5\"/></svg><div><strong>The PDF could not be made.</strong><span>Retry the PDF; the proposal is unchanged.</span></div></div>",
+      "css": ".ds-notice{display:grid;grid-template-columns:auto 1fr;gap:.85rem;padding:1rem 1.15rem;background:#f7eee2;border-top:2px solid #8a4600;color:#141414;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:.9375rem}.ds-notice svg{color:#8a4600;margin-top:.2rem}.ds-notice strong{display:block;font-weight:600}.ds-notice span{color:#34312d}"
+    },
+    {
+      "name": "Wall Label",
+      "kind": "custom",
+      "description": "Signature: reference, serif company, very large price lead with terms, ruled facts, approval line.",
+      "html": "<div class=\"ds-wall\"><span class=\"ds-ref\">KT-0042</span><h2 class=\"ds-co\">Northwind Logistics</h2><p class=\"ds-for\">for Ada Obi</p><dl class=\"ds-facts\"><div class=\"ds-fact\"><dt>Price</dt><dd><span class=\"ds-fig\">£18,500</span><span class=\"ds-terms\">fixed fee, 50% on signing</span></dd></div><div class=\"ds-fact\"><dt>Timeline</dt><dd>Six weeks from kickoff</dd></div></dl><div class=\"ds-seal\"><b>✓ Approved</b><span>Tunde Bello · 21 December 2026</span></div></div>",
+      "css": ".ds-wall{container-type:inline-size;display:flex;flex-direction:column;gap:1.5rem;max-width:22rem;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;color:#141414}.ds-ref{font-size:.875rem;font-variant-numeric:tabular-nums}.ds-co{margin:0;font-family:'Newsreader','Iowan Old Style',Georgia,serif;font-weight:400;font-size:clamp(1.875rem,3vw,2.5rem);line-height:1.08;letter-spacing:-.015em}.ds-for{margin:-.75rem 0 0;font-family:'Newsreader','Iowan Old Style',Georgia,serif;font-style:italic;font-size:1.0625rem;color:#66615a}.ds-facts{margin:0;border-top:1px solid #141414}.ds-fact{padding:.9rem 0 1rem;border-bottom:1px solid #e4e0d9}.ds-fact dt{font-size:.8125rem;color:#66615a;margin-bottom:.3rem}.ds-fact dd{margin:0;font-size:.9375rem}.ds-fig{display:block;font-size:clamp(3rem,21cqi,5rem);letter-spacing:-.025em;line-height:1.05;font-variant-numeric:tabular-nums lining-nums}.ds-terms{display:block;margin-top:.45rem;color:#34312d}.ds-seal{display:flex;flex-direction:column;gap:.15rem;font-size:.875rem;margin-top:-.5rem}.ds-seal b{font-weight:600}.ds-seal span{color:#66615a}"
+    },
+    {
+      "name": "Stage Line",
+      "kind": "custom",
+      "description": "Four stops on 1px rules: current ink 600, done rule-strong, suspended ochre.",
+      "html": "<ol class=\"ds-stages\"><li class=\"ds-done\"><b>Draft</b><span>Ada</span></li><li class=\"ds-current\"><b>Review</b><span>Approvers</span></li><li><b>Approved</b></li><li><b>Sent</b></li></ol>",
+      "css": ".ds-stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #e4e0d9;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif}.ds-stages li{position:relative;padding:.85rem .75rem 0 0;display:flex;flex-direction:column;gap:.15rem}.ds-stages li::before{content:'';position:absolute;top:-1px;left:0;right:0;height:1px}.ds-stages b{font-size:.875rem;font-weight:500;color:#66615a}.ds-stages span{font-size:.8125rem;color:#66615a}.ds-done::before{background:#cdc7bd}.ds-done b{color:#141414}.ds-current::before{background:#141414}.ds-current b{color:#141414;font-weight:600}"
+    },
+    {
+      "name": "Issued Dot",
+      "kind": "chip",
+      "refersTo": "issued-dot",
+      "description": "The one red mark: sent / issued.",
+      "html": "<span class=\"ds-sent\"><i></i>Sent</span>",
+      "css": ".ds-sent{display:inline-flex;align-items:center;gap:.45rem;color:#66615a;font-family:'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:.9375rem}.ds-sent i{width:.6rem;height:.6rem;border-radius:50%;background:#c8102e}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Contemporary Gallery",
+    "overview": "Each proposal is a work on view. Its wall label states the facts (reference, company, price, timeline, open items, the one next action) and the room around it stays quiet. The ground reads as printed gallery white, never screen white; ink is near-black, never pure black; every division is a 1px hairline. Hierarchy comes from scale contrast and deep margins, not from boxes, fills or colour: the price is set very large and almost everything else is small.\n\nTwo typefaces split the work cleanly. Hanken Grotesk carries labels, figures and controls; Newsreader carries anything meant to be read (company names, section text, the client document). The same world runs through the staff workspace, the in-tray (a gallery price list), the client page, the PDF and the client email, with the same palette values in each.\n\nColour is almost absent. There are two signals and they never trade roles: one small red dot means \"sent / issued\", and an ochre alert means anything that stopped (a gap, a failure, a voided approval, a blocking flag). The system rejects the SaaS sidebar, card grids, status pills and the earlier paper-office look.",
+    "keyCharacteristics": [
+      "Warm gallery white ground, near-black ink, stone secondary text, 1px hairlines.",
+      "One shared 12-column armature: label in columns 1-4, content from column 6.",
+      "Price as the single very large figure; tabular lining numerals everywhere numbers appear.",
+      "Serif for reading, grotesk for labelling; no uppercase, no tracking-out.",
+      "Red only as the issued dot; ochre as the only alert colour.",
+      "Flat: no shadows, no cards, 2px corners at most."
+    ],
+    "rules": [
+      { "name": "The One Red Dot Rule", "body": "Red means sent or issued and nothing else. It is always a small round dot, never text, never a fill, never an error.", "section": "colors" },
+      { "name": "The Single Alert Rule", "body": "Ochre is the only colour for anything that stopped or needs a person. Never introduce a second warning hue, and never use red for errors.", "section": "colors" },
+      { "name": "The Printed Ground Rule", "body": "The ground is #fbfaf7 and ink is #141414; neither pure white (outside Paper's editable faces) nor pure black appears.", "section": "colors" },
+      { "name": "The Scale Contrast Rule", "body": "One figure is very large (the price lead); everything else is small. Don't add intermediate display sizes to compete with it.", "section": "typography" },
+      { "name": "The Reading/Labelling Split Rule", "body": "Newsreader for reading and names; Hanken Grotesk for labels, figures and controls. Numbers are always tabular lining (`tabular-nums lining-nums`).", "section": "typography" },
+      { "name": "The Sentence Case Rule", "body": "Labels are sentence case at normal tracking. No uppercase labels, no small-caps kickers.", "section": "typography" },
+      { "name": "The No Boxes Rule", "body": "Hairlines, scale and margins do the work. No cards, no panels with shadows, no filled section containers; notices are the only tinted blocks.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** open every list, form and document block with a 1px ink rule and divide rows with 1px hairlines (#e4e0d9).",
+      "**Do** keep the 12-column split: labels in columns 1-4, content from column 6.",
+      "**Do** set the price lead with `splitPrice` and show it identically in app, PDF and email, with terms beneath.",
+      "**Do** use tabular lining numerals for every figure, date and count.",
+      "**Do** keep a change lit until it has been seen (voided approval, alerts), then let it go quiet.",
+      "**Do** use stone (#66615a) for secondary text on the gallery ground; keep faint (#9c968c) for non-text marks."
+    ],
+    "donts": [
+      "**Don't** use red for anything but the issued dot, and don't add a second alert colour beside ochre.",
+      "**Don't** use cards, sidebars, status pills, shadows or filled section containers.",
+      "**Don't** put a stamp or badge on approval; it is a line of label type.",
+      "**Don't** use uppercase labels, eyebrows or kickers above headings.",
+      "**Don't** use pure white grounds or pure black text.",
+      "**Don't** let prose lead a staff screen; facts and the next action come first."
+    ]
+  }
+}
