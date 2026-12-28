@@ -327,4 +327,4 @@ Next, in order:
 2. Test evidence table, filled from real runs (first failures and fixes are logged above).
 3. One-pager (PDF/DOC), reflection, video outline.
 4. Search all docs for `_HERE`, `TODO`, `PASTE_`; open the link in a private window and on a phone.
-Open question: rebuild the old-design PDFs for KT-0002 to KT-0009, or just use fresh proposals in the demo.
+Decided (user, 28 Dec): don't rebuild the old-design PDFs for KT-0002 to KT-0009; use fresh proposals in the demo and video. Known limitation: a PDF is built once at approval, so a redesign doesn't change PDFs already sent (that's deliberate: the client keeps the exact document they received).
