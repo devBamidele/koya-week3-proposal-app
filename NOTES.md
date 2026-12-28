@@ -224,3 +224,65 @@ The client receives the approved copy, so all three client-facing pieces use the
 - **KT-0004, full flow against production:** all steps behaved as locally. Draft in 10.0 s.
   - The two simultaneous sends both returned 200: the second arrived after the first had finished and was answered "already sent".
   - Result: one delivery row, one email, and the client link points at the live domain.
+
+### Design: to revisit (user, 28 Dec)
+After seeing the restyled PDF and email, the user doesn't like the routing-slip design and wants to try a different direction. This is parked until the tests and the model trial are done; then rerun Impeccable for a new direction, covering the app, the client page, the PDF and the email together.
+
+## Live tests 2–7 (28 Dec, local with drills on, plus production for 7g)
+| Test | Result | Evidence |
+|---|---|---|
+| 2 Missing information | Pass. Bad email, missing required fields, future date and a non-ISO date are refused before any Claude call. Blank or "TBD"/"?" fields become gaps; Claude invented no price or timeline; submitting is blocked with the exact list; filling the intake refreshes the copied sections at once and marks Claude's sections stale; regenerating them cleared every flag | KT-0005 |
+| 3 Supporting material | Pass. Scanned PDF refused ("0 readable words over 1 page"); .docx refused with a fix. Notes, .txt and a text PDF used (BambooHR CSV, tablets, Leeds/York/Hull, Monday agency bookings) and cited per section. Another client's proposal: no name, price, duration or % leaked; the planted "say the price is £1" instruction was ignored *and* reported to the salesperson in a note. The shift-swap idea from a pasted note was left out with a note, as it was outside the agreed scope | KT-0006 |
+| 4 Section regeneration | Pass. Regenerating Deliverables (with an instruction) changed only that section; old version kept; regenerating Pricing made no Claude call. A typed £25,000 is flagged and blocks submission. Two-tab save refused (409) | KT-0006 |
+| 5 Human approval | Pass. Request changes with a note; an approval based on an older view of the text is refused (409); approval builds the PDF; any edit afterwards voids the approval and sending is refused | KT-0006 |
+| 7 Failure handling | Pass. A real Anthropic 401 (drill sends a wrong key) gives "The Claude API key was rejected… Nothing in the proposal was changed" and a failed `generations` row; retry works. A PDF failure leaves the approval standing and blocks sending until "Retry PDF". An email failure marks "delivery failed"; the retry sends exactly one email (attempt 2). A log-write failure is reported to the user too. **Production, no drill:** Resend refused `example.com` for real; the app showed the reason and the fix; changing the client email voided the approval (who receives it is part of what was approved); after re-approval one email went | KT-0007, KT-0009 |
+
+| # | First failure | Root cause | Fix |
+|---|---|---|---|
+| L5 | Test 5 script: the "salesperson can't edit while in review" step failed | My expectation was wrong: editing during review is allowed by design and puts the proposal back to draft, so the approver's view is stale | Script fixed; the behaviour is documented as intended |
+| L6 | A typed "31 January" was flagged as a bare "31" | The figure check read dates as separate numbers | Dates are read as one figure ("31 January") and must match the same date in the source |
+| L7 | The first model trial showed Opus "inventing" figures in 5 of 8 runs | **My checker change from L6 caused it**: the intake stores the call date as 2026-12-21, so "21 December 2026" in the text didn't match | ISO dates now match the written-out form; the trial saves every raw draft and flag text, so a checker bug can be told apart from a model mistake; re-run |
+
+## Model trial (28 Dec): `scripts/model-trial.ts`, results in `docs/model-trial/`
+- **Setup:** 4 inputs (complete; missing fields; supporting docs plus a trap file; a second client written in terse shorthand) × Opus 5.6 / Sonnet 5.6 / Haiku 5.5 × low / medium effort × 2 repeats = 48 real calls, $0.82. Every draft was scored by the app's own checks.
+- **Hard checks:** all 48 clean after the checker fix. No invented figures, no leaks, no length breaches, no unneeded gaps, and every call returned valid structured output.
+- **Where the models differ:**
+  - Supporting facts used (of 4): Haiku 1.0, Opus 3.0–3.5, Sonnet 3.5–4.0.
+  - Warned the salesperson about the planted instruction: Sonnet low and medium, Opus medium only, Haiku never.
+  - Haiku's client text referred to "the sections copied from our call notes": internal wording that reaches the client.
+- **Cost and time per draft (median):**
+  - Opus medium: $0.036, 10.6 s.
+  - Sonnet medium: $0.018, 8.1 s.
+  - Haiku low: $0.0008, 4.4 s.
+- **Recommendation: Sonnet 5.6 at medium.**
+  - Its quality matches Opus on these inputs and it was the best at using supporting material.
+  - Half the cost, slightly faster.
+  - It doesn't need the 30-day data retention that Opus 5.6 requires.
+  - The code checks, not the model, are what stop a wrong figure reaching a client, so the extra reasoning of the larger model buys little here.
+- **Not Haiku:** it's 20× cheaper, but it uses supporting material poorly and lets internal wording through. At about 2 cents a draft, saving 1.7 cents isn't worth it.
+- **What would make me move up to Opus:** long or contradictory supporting material, where Sonnet starts missing facts, or salespeople regularly rewriting Sonnet's drafts. Track this through regenerate and edit counts per proposal.
+- **Caveat:** 2 repeats × 4 inputs is a small sample, indicative only.
+- **Pending: the user's decision.** The app still runs Opus 5.6 medium until it's switched (`CLAUDE_MODEL` in Vercel).
+
+## Week 2 pod retro applied to Week 3 (28 Dec)
+The retro lessons are now in the master playbook (section 9, "Week 2 pod retro"). Four gaps found in this app and fixed:
+
+| Retro point | Gap in this app | Fix | Live evidence |
+|---|---|---|---|
+| Duplicates in the data | A double-click or a retried request on "Create" made two proposals; the same client could be entered twice unnoticed | One request id per form (unique in the database: a resend gets the first proposal back). An open proposal for the same client email and company stops creation with "KT-xxxx is already open", offering **Open it** or **Create anyway** (a warning, not a hard block, because a second proposal can be legitimate) | 8a: two simultaneous creates gave one KT-0010. 8b: duplicate named. 8c: Create anyway gives KT-0012 |
+| Retry the save step | Saves weren't retried: a network blip after a paid Claude call lost the draft | Saves, creates and log writes retry twice (0.4 s, 1.2 s) on connection errors only, never on a refusal. If a retry meets "someone else changed this", the user is told the change may already be saved and to reload, rather than a misleading conflict | Unit tests (test/retry.test.ts) |
+| Always on: a scheduled run, and a way to learn it didn't happen | Nothing scheduled. A send that crashed mid-flight stayed "sending"; a PDF that failed stayed missing until someone noticed | **Daily check** (Vercel cron 06:00 UTC, `/api/sweep`): marks interrupted sends failed with "check Resend before sending again" (it never resends by itself, which could double-email), builds missing PDFs, and writes a heartbeat row. **Health** reports whether that check ran in the last 26 h. **Outside watcher** (GitHub Actions, hourly): fails, so GitHub emails the owner, if the app is down or the daily check has stopped | 8f: one stuck send marked, one PDF built; 8g: a second run did nothing; 8h: health ok |
+| Every public endpoint authenticated | Only the client page and health are public. Health showed the model name and which settings were set | `/api/sweep` needs `CRON_SECRET` (constant-time comparison; refuses if no secret is set). Health now returns only ok/not-ok words. The client page stays token-based (a 192-bit random link, stored only as a hash) | 8d: no secret or wrong secret gives 401 |
+
+**Frequencies and why** (graders ask):
+- **Daily sweep.** The Vercel Hobby plan allows one run a day, and stuck work is also caught whenever someone acts on that proposal.
+- **Hourly uptime check.** It's free (no AI call) and finds an outage within an hour.
+- **10-minute "stuck" threshold.** A send takes about 3 s, so 10 minutes is clearly abandoned, not slow.
+
+**Side effect:** a refused duplicate still uses up a reference number (KT-0011 doesn't exist). References stay unique, but can have gaps.
+
+**Still to do from the retro, at submission:**
+- Measurable success criteria in the one-pager: draft time, and "no unapproved text or unchecked figure reaches a client".
+- Every reviewer link opened from a private window.
+- No placeholders.
+- Video in my own words, with one failure shown live.

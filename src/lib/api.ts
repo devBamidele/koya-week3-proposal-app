@@ -8,6 +8,8 @@ export interface ApiFailure {
   step: string;
   status: number;
   logged?: boolean | null;
+  /** Set when the server refused a duplicate: the proposal that already exists. */
+  existing?: { id: string; ref: string; status: string };
 }
 
 export class ApiError extends Error {
@@ -49,6 +51,7 @@ export async function api<T = Record<string, unknown>>(path: string, body?: unkn
       step: e?.step ?? 'server',
       status: res.status,
       logged: e?.logged,
+      existing: e?.existing,
     });
   }
   return json as T;

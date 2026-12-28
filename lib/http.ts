@@ -35,8 +35,13 @@ export async function requireUser(req: VercelRequest): Promise<User> {
 }
 
 /** Test-only fault injection: honoured only when ALLOW_FAULTS=1 is set on the server. */
+/** True when a failure drill for this step is switched on (server allows drills and the request asks for it). */
+export function faultOn(ctx: Pick<Ctx, 'faults'>, step: string): boolean {
+  return process.env.ALLOW_FAULTS === '1' && ctx.faults.split(',').map((s) => s.trim()).includes(step);
+}
+
 export function fault(ctx: Pick<Ctx, 'faults'>, step: string, message: string): void {
-  if (process.env.ALLOW_FAULTS === '1' && ctx.faults.split(',').map((s) => s.trim()).includes(step)) {
+  if (faultOn(ctx, step)) {
     throw new AppError(500, step, message, 'This was a test failure switched on for a failure drill.', { injected: true });
   }
 }
@@ -75,7 +80,9 @@ export function handler(methods: string[], fn: Handler, opts: { auth?: boolean }
           ctx.faults,
         );
       }
-      return res.status(e.status).json({ error: { message: e.message, action: e.action, step: e.step, logged } });
+      // Only a whitelisted, non-sensitive part of the detail goes to the browser (the proposal a duplicate points at).
+      const existing = (e.detail as { existing?: unknown } | undefined)?.existing;
+      return res.status(e.status).json({ error: { message: e.message, action: e.action, step: e.step, logged, ...(existing ? { existing } : {}) } });
     }
   };
 }

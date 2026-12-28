@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { maxFor, validateIntake } from '../../lib/intake';
 import { INTAKE_LABELS, type Intake } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
@@ -47,6 +47,8 @@ export function NewProposal({ me }: { me: Profile }) {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  // One id per filled-in form: a double-click or a retried request returns the same proposal instead of making two.
+  const [requestId] = useState(() => crypto.randomUUID());
 
   const check = useMemo(() => validateIntake(values), [values]);
   const fileProblems = files.filter((f) => f.problem);
@@ -72,8 +74,8 @@ export function NewProposal({ me }: { me: Profile }) {
     setFiles(next);
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e: FormEvent | null, allowDuplicate = false) {
+    e?.preventDefault();
     setTouched(true);
     if (!canSubmit) return;
     setBusy(true);
@@ -83,6 +85,8 @@ export function NewProposal({ me }: { me: Profile }) {
         intake: values,
         notes,
         files: files.filter((f) => f.dataBase64).map((f) => ({ name: f.name, dataBase64: f.dataBase64 })),
+        requestId,
+        allowDuplicate,
       });
       navigate(`/proposals/${res.id}`, { state: { autoGenerate: true } });
     } catch (err) {
@@ -120,6 +124,12 @@ export function NewProposal({ me }: { me: Profile }) {
     <main>
       <form className="form" onSubmit={submit} noValidate>
         {failure && <Failure f={failure} onDismiss={() => setFailure(null)} />}
+        {failure?.existing && (
+          <div className="row-actions" style={{ marginTop: '-0.5rem' }}>
+            <Link className="btn" to={`/proposals/${failure.existing.id}`}>Open {failure.existing.ref}</Link>
+            <button type="button" className="btn quiet" disabled={busy} onClick={() => submit(null, true)}>Create anyway</button>
+          </div>
+        )}
         <fieldset>
           <legend>Client</legend>
           {field('company_name', { required: true, auto: 'organization' })}

@@ -39,6 +39,18 @@ describe('checkFigures', () => {
     const f = checkFigures('Similar work cost $50,000.', intake, 'Old proposal for Acme: $50,000');
     expect(f[0].text).toMatch(/supporting material/);
   });
+  it('reads a date as one figure and matches it in any written form', () => {
+    const src = 'Timeline: 6 weeks from kick-off on 12 January 2027.';
+    expect(checkFigures('We would start on Jan 12th, 2027.', src, '')).toEqual([]);
+    expect(checkFigures('Kick-off is 12 January.', src, '')).toEqual([]);
+    const f = checkFigures('A discount applies if signed before 31 January.', src, '');
+    expect(f).toHaveLength(1);
+    expect(f[0].text).toMatch(/"31 January"/);
+    expect(checkFigures('Kick-off on 12 January 2028.', src, '')).toHaveLength(1); // wrong year
+    // The intake's ISO call date supports the date written out in words (found in the model trial).
+    expect(checkFigures('Thank you for speaking with us on 21 December 2026.', 'Date of call: 2026-12-21', '')).toEqual([]);
+    expect(checkFigures('Thank you for speaking with us on 21 December.', 'Date of call: 2026-12-21', '')).toEqual([]);
+  });
   it('ignores small counting numbers', () => {
     expect(checkFigures('Three phases: Phase 1, Phase 2 and 3 workshops.', intake, '')).toEqual([]);
   });

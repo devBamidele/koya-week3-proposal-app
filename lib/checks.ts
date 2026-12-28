@@ -2,7 +2,7 @@
 // actually entered. Nothing here calls the model; it is plain, testable code.
 import type { Flag } from './types.js';
 
-export type FigureClass = 'money' | 'percent' | 'duration' | 'plain';
+export type FigureClass = 'money' | 'percent' | 'duration' | 'date' | 'plain';
 export interface Figure {
   raw: string; // as written, e.g. "$12k"
   value: number; // 12000
@@ -24,6 +24,14 @@ const FIGURE = new RegExp(
   'gi',
 );
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTH = '(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.?';
+// "31 January", "31st Jan 2027", "January 31", "Jan 31st, 2027". Read as one date, not as the numbers 31 and 2027.
+const DATE = new RegExp(
+  `\\b(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?)\\b(?:,?\\s+(\\d{4})\\b)?`,
+  'gi',
+);
+
 const MULT: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
 
 function durationUnit(u: string): string {
@@ -39,8 +47,21 @@ function durationUnit(u: string): string {
 
 export function extractFigures(text: string): Figure[] {
   // Drop markdown list numbering ("1. ", "2) ") and gap markers before scanning: they are not claims.
-  const clean = text.replace(/^\s*\d+[.)]\s/gm, '').replace(/\[\[GAP:[^\]]*\]\]/g, '');
+  let clean = text.replace(/^\s*\d+[.)]\s/gm, '').replace(/\[\[GAP:[^\]]*\]\]/g, '');
   const out: Figure[] = [];
+  // Dates first, then blank them out so their day and year aren't read again as plain numbers.
+  // The intake stores the call date as 2026-12-21, which must match "21 December 2026" in the text.
+  clean = clean.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (raw, year, mm, dd) => {
+    const month = Number(mm), day = Number(dd);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) out.push({ raw, value: month * 100 + day, cls: 'date', unit: year });
+    return ' ';
+  });
+  clean = clean.replace(DATE, (raw, d1, m1, m2, d2, year) => {
+    const day = Number(d1 ?? d2);
+    const month = MONTHS.indexOf(String(m1 ?? m2).slice(0, 3).toLowerCase()) + 1;
+    if (day >= 1 && day <= 31 && month >= 1) out.push({ raw: raw.trim(), value: month * 100 + day, cls: 'date', unit: year ?? '' });
+    return ' ';
+  });
   for (const m of clean.matchAll(FIGURE)) {
     const [raw, sym, codeBefore, int, frac, mag, pct, dur, codeAfter] = m;
     let value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''));
@@ -63,6 +84,7 @@ function matches(f: Figure, pool: Figure[]): boolean {
   return pool.some((p) => {
     if (p.value !== f.value) return false;
     if (f.cls === 'duration') return p.cls === 'duration' && p.unit === f.unit; // "8 months" must not pass on "8 weeks"
+    if (f.cls === 'date') return p.cls === 'date' && (!f.unit || !p.unit || f.unit === p.unit); // same day and month; year if both give one
     return true; // money/percent/plain: the same value anywhere in the source counts ("12000" supports "$12,000")
   });
 }

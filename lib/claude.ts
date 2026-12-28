@@ -50,11 +50,13 @@ export async function callClaude<S extends z.ZodType>(opts: {
   step: 'generate' | 'regenerate';
   model?: string;
   effort?: Effort;
+  /** Failure drill: call the real API with a wrong key, so a genuine 401 goes through the real error handling. */
+  badKey?: boolean;
   onLog: (log: CallLog) => Promise<void>;
 }): Promise<ClaudeResult<z.infer<S>>> {
   const model = opts.model ?? MODEL;
   const effort = opts.effort ?? EFFORT;
-  const anthropic = getClient();
+  const anthropic = opts.badKey ? new Anthropic({ apiKey: 'drill-deliberately-wrong-key', maxRetries: 0 }) : getClient();
   // Haiku has no server-side fallback; Opus and Sonnet route a policy refusal to a fallback model automatically.
   const fallback = model.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const };
 

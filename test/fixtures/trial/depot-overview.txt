@@ -1,0 +1,4 @@
+Halden Logistics depot overview
+Pilot depots: Leeds (42 staff), York (35 staff), Hull (51 staff).
+Shift patterns: early 06:00-14:00, late 14:00-22:00, night 22:00-06:00.
+Agency spend last quarter was highest at Hull, mostly on Monday early shifts.

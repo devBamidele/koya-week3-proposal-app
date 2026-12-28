@@ -15,6 +15,37 @@ export function db(): SupabaseClient {
   return client;
 }
 
+/** Could not reach the database (network, gateway, overload): worth one more try. A refusal (bad data, conflict) is not. */
+export function isTransient(err: unknown): boolean {
+  const e = err as { message?: string; code?: string; status?: number } | null;
+  const msg = `${e?.message ?? ''} ${e?.code ?? ''}`;
+  return /fetch failed|network|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|timed? ?out|\b50[234]\b|\b520\b/i.test(msg) || (e?.status ?? 0) >= 502;
+}
+
+/**
+ * Run a database call; if the database could not be reached, wait and try again (0.4 s, then 1.2 s).
+ * Used for saves, so a brief network blip after a paid Claude call does not lose the draft.
+ */
+export async function withRetry<T extends { error: unknown }>(call: () => PromiseLike<T>, retries = 2): Promise<T & { attempts: number }> {
+  let attempt = 0;
+  for (;;) {
+    attempt++;
+    let res: T;
+    try {
+      res = await call();
+    } catch (err) {
+      if (attempt > retries || !isTransient(err)) throw err;
+      await new Promise((r) => setTimeout(r, attempt === 1 ? 400 : 1200));
+      continue;
+    }
+    if (res.error && isTransient(res.error) && attempt <= retries) {
+      await new Promise((r) => setTimeout(r, attempt === 1 ? 400 : 1200));
+      continue;
+    }
+    return { ...res, attempts: attempt };
+  }
+}
+
 export interface StoredDoc extends SupportingDoc {
   text: string;
 }
@@ -80,15 +111,23 @@ export async function saveProposal(
   event: Omit<EventInput, 'proposal_id'> | null,
   step: string,
 ): Promise<number> {
-  const { data, error } = await db().rpc('save_proposal', {
-    p_id: id,
-    p_expected_version: expectedVersion,
-    p_patch: patch,
-    p_sections: sections,
-    p_event: event,
-  });
+  const { data, error, attempts } = await withRetry(() =>
+    db().rpc('save_proposal', {
+      p_id: id,
+      p_expected_version: expectedVersion,
+      p_patch: patch,
+      p_sections: sections,
+      p_event: event,
+    }),
+  );
   if (error) {
-    if (error.message?.includes('version_conflict')) throw conflict(step);
+    if (error.message?.includes('version_conflict')) {
+      // After a lost connection the first attempt may have gone through, so the retry sees its own save as a conflict.
+      if (attempts > 1) {
+        throw new AppError(409, step, 'The connection dropped while saving, so the change may already be saved.', 'Reload the proposal to check before trying again.');
+      }
+      throw conflict(step);
+    }
     throw dbError(step, error);
   }
   return data as number;
@@ -101,7 +140,7 @@ export async function saveProposal(
 export async function logEvent(e: EventInput, faultHeader = ''): Promise<boolean> {
   try {
     if (process.env.ALLOW_FAULTS === '1' && faultHeader.split(',').includes('log')) throw new Error('Injected log failure (test)');
-    const { error } = await db().from('events').insert({ ...e, detail: e.detail ?? {} });
+    const { error } = await withRetry(() => db().from('events').insert({ ...e, detail: e.detail ?? {} }));
     if (error) throw new Error(error.message);
     return true;
   } catch (err) {

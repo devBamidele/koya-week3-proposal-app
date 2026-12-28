@@ -1,0 +1,21 @@
+# Outside watcher: checks the live app every hour from GitHub, not from Vercel, so it still notices when
+# the app itself is down or its daily check has stopped running. A failed run makes GitHub email the repo owner.
+# Hourly because it is free (no Claude call, one small request) and an outage is found within an hour.
+name: Uptime
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check /api/health
+        env:
+          URL: https://koya-week3-proposal-app.vercel.app/api/health
+        run: |
+          body=$(curl -sS --max-time 30 --retry 2 --retry-delay 10 "$URL") || { echo "::error::App did not answer"; exit 1; }
+          echo "$body"
+          echo "$body" | grep -q '"ok":true' || { echo "::error::Health check failed: $body"; exit 1; }

@@ -26,10 +26,10 @@ import {
 import { isBlocking } from './checks.js';
 import { blockers } from './blockers.js';
 import { callClaude, EFFORT, MODEL, type CallLog } from './claude.js';
-import { db, dbError, loadProposal, logEvent, saveProposal, type Proposal, type StoredDoc, type StoredSection } from './db.js';
+import { db, dbError, loadProposal, logEvent, saveProposal, withRetry, type Proposal, type StoredDoc, type StoredSection } from './db.js';
 import { clientEmail, sendClientEmail } from './email.js';
 import { AppError } from './errors.js';
-import { fault, type Ctx } from './http.js';
+import { fault, faultOn, type Ctx } from './http.js';
 import { validateIntake } from './intake.js';
 import { renderPdf } from './pdf.js';
 import { fullUserMessage, FullDraftSchema, PROMPT_VERSION, SECTION_SCHEMAS, sectionUserMessage } from './prompt.js';
@@ -95,6 +95,8 @@ function recordCall(ctx: Ctx, proposalId: string, kind: 'full' | 'section', sect
   };
 }
 
+/** Case-insensitive exact match: escape the characters ilike treats as wildcards (an email can contain "_"). */
+const likeExact = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const docsOf = (p: Proposal) => (p.supporting ?? []).map((d) => ({ name: d.name, text: d.text }));
 const ctxOf = (p: Proposal, intake: Intake = p.intake) => ({
   intake,
@@ -111,23 +113,47 @@ export async function createProposal(ctx: Ctx) {
   if (Object.keys(errors).length) {
     throw new AppError(400, 'create', 'Some fields need fixing before the proposal can be saved.', Object.values(errors).join(' '), { errors });
   }
+  const requestId = typeof ctx.body.requestId === 'string' && /^[0-9a-f-]{36}$/i.test(ctx.body.requestId) ? ctx.body.requestId : null;
+
+  // Same client twice: an unsent proposal for this client email and company already exists.
+  // Not a hard block (a second proposal can be legitimate), so the salesperson can choose "Create anyway".
+  if (ctx.body.allowDuplicate !== true) {
+    const { data: open, error: oErr } = await db()
+      .from('proposals')
+      .select('id, ref, status, request_id')
+      .neq('status', 'sent')
+      .ilike('intake->>client_email', likeExact(intake.client_email))
+      .ilike('intake->>company_name', likeExact(intake.company_name))
+      .order('created_at', { ascending: false })
+      .limit(1);
+    if (oErr) throw dbError('create', oErr);
+    const existing = open?.[0];
+    if (existing && existing.request_id !== requestId) {
+      throw new AppError(409, 'duplicate', `${existing.ref} is already open for ${intake.company_name} (${intake.client_email}).`,
+        `Open ${existing.ref} to carry on with it, or choose "Create anyway" if this is a separate proposal.`, { existing: { id: existing.id, ref: existing.ref, status: existing.status } });
+    }
+  }
+
   const files = Array.isArray(ctx.body.files) ? (ctx.body.files as UploadedFile[]) : [];
   const docs = await buildSupporting(String(ctx.body.notes ?? ''), files);
   const cut = docs.filter((d) => d.truncated).map((d) => d.name);
 
-  const { data, error } = await db().rpc('create_proposal', {
+  // Safe to retry: the request id means a second attempt returns the first proposal rather than making another.
+  const { data, error } = await withRetry(() => db().rpc('create_proposal', {
     p_owner: ctx.user.id,
     p_intake: intake,
     p_supporting: docs,
     p_event: {
       message: `{ref} created for ${intake.company_name}${docs.length ? ` with ${docs.length} supporting document${docs.length > 1 ? 's' : ''}` : ''}.`,
       action: gaps.length ? `Missing: ${gaps.map((g) => INTAKE_LABELS[g]).join(', ')}. These show as gaps and block approval until filled.` : null,
-      detail: { gaps, warnings, truncated: cut },
+      detail: { gaps, warnings, truncated: cut, allowed_duplicate: ctx.body.allowDuplicate === true },
     },
-  });
+    p_request_id: requestId,
+  }));
   if (error) throw dbError('create', error);
-  const row = (data as { id: string; ref: string; version: number }[])[0];
-  return { id: row.id, ref: row.ref, version: row.version, gaps, warnings, truncated: cut };
+  const row = (data as { id: string; ref: string; version: number; duplicate: boolean }[])[0];
+  // duplicate: this exact submission was already saved (double-click or retry), so the first proposal is returned.
+  return { id: row.id, ref: row.ref, version: row.version, gaps, warnings, truncated: cut, alreadyCreated: row.duplicate };
 }
 
 // Generate the whole draft -------------------------------------------------------------
@@ -152,6 +178,7 @@ export async function generateDraft(ctx: Ctx, id: string, version: number) {
     schema: FullDraftSchema,
     user: fullUserMessage(p.intake, gaps, docsOf(p)),
     step: 'generate',
+    badKey: faultOn(ctx, 'claude_auth'),
     onLog: recordCall(ctx, id, 'full', null),
   });
 
@@ -205,6 +232,7 @@ export async function regenerateSection(ctx: Ctx, id: string, version: number, k
       schema: SECTION_SCHEMAS[k],
       user: sectionUserMessage(k, p.intake, gaps, docsOf(p), others, instruction),
       step: 'regenerate',
+      badKey: faultOn(ctx, 'claude_auth'),
       onLog: recordCall(ctx, id, 'section', key),
     });
     const d = result.data as never;
@@ -520,3 +548,63 @@ export async function clientView(token: string) {
   };
 }
 
+
+// Daily sweep (Vercel cron) ------------------------------------------------------------
+// Catches work that stopped half-way with nobody looking: a send that crashed mid-flight, and an
+// approved proposal whose PDF never got built. Writes one 'sweep' log row every run, so the health
+// check (and the outside watcher) can tell if the schedule itself has stopped.
+
+const STUCK_SEND_MS = 10 * 60_000;
+const SWEEP_LIMIT = 20; // per run: bounded work, the rest waits for the next run
+
+export async function sweep(ctx: Ctx) {
+  const started = Date.now();
+  const summary = { stuckSends: 0, pdfsRebuilt: 0, pdfsFailed: 0, errors: [] as string[] };
+  const cutoff = new Date(Date.now() - STUCK_SEND_MS).toISOString();
+
+  // 1. Sends left in 'sending' for over 10 minutes: the app stopped mid-send. Whether the email left is unknown,
+  //    so say so plainly rather than resend automatically (which could email the client twice).
+  const { data: stuck, error: sErr } = await withRetry(() =>
+    db().from('deliveries').select('id, proposal_id, to_email, attempts').eq('status', 'sending').lt('updated_at', cutoff).limit(SWEEP_LIMIT),
+  );
+  if (sErr) summary.errors.push(`stuck sends: ${(sErr as { message?: string }).message}`);
+  for (const d of stuck ?? []) {
+    try {
+      const msg = 'The send was interrupted, so it is not known whether the email reached the client.';
+      const action = `Check the Resend dashboard for an email to ${d.to_email} before sending again.`;
+      await db().from('deliveries').update({ status: 'failed', error: msg, updated_at: new Date().toISOString() }).eq('id', d.id).eq('status', 'sending');
+      const { p } = await loadProposal(d.proposal_id);
+      if (p.status === 'approved') {
+        await saveProposal(p.id, p.version, { status: 'delivery_failed' }, [], { actor_id: null, step: 'sweep', outcome: 'failed', message: msg, action, detail: { delivery_id: d.id, attempt: d.attempts } }, 'sweep');
+      } else {
+        await logEvent({ proposal_id: p.id, actor_id: null, step: 'sweep', outcome: 'failed', message: msg, action, detail: { delivery_id: d.id } });
+      }
+      summary.stuckSends++;
+    } catch (err) {
+      summary.errors.push(`delivery ${d.id}: ${String(err).slice(0, 120)}`);
+    }
+  }
+
+  // 2. Approved proposals with no PDF for over 10 minutes: build it now (safe to repeat: same file path per approved text).
+  const { data: noPdf, error: pErr } = await withRetry(() =>
+    db().from('proposals').select('id').eq('status', 'approved').is('pdf_path', null).lt('approved_at', cutoff).limit(SWEEP_LIMIT),
+  );
+  if (pErr) summary.errors.push(`missing PDFs: ${(pErr as { message?: string }).message}`);
+  for (const row of noPdf ?? []) {
+    try {
+      const { p, sections } = await loadProposal(row.id);
+      if (contentHash(p.intake, sections) !== p.approved_hash) continue; // text changed since approval: not ours to fix
+      const { data: approver } = await db().from('profiles').select('user_id, role, full_name, email').eq('user_id', p.approved_by!).maybeSingle();
+      const r = await buildPdf({ ...ctx, user: (approver ?? ctx.user) as Ctx['user'] }, p, sections);
+      if (r.error) summary.pdfsFailed++;
+      else summary.pdfsRebuilt++;
+    } catch (err) {
+      summary.errors.push(`pdf ${row.id}: ${String(err).slice(0, 120)}`);
+    }
+  }
+
+  const outcome = summary.errors.length ? 'failed' : 'ok';
+  const message = `Daily check: ${summary.stuckSends} interrupted send${summary.stuckSends === 1 ? '' : 's'} marked, ${summary.pdfsRebuilt} missing PDF${summary.pdfsRebuilt === 1 ? '' : 's'} built${summary.pdfsFailed ? `, ${summary.pdfsFailed} PDF${summary.pdfsFailed === 1 ? '' : 's'} still failing` : ''}.`;
+  await logEvent({ proposal_id: null, actor_id: null, step: 'sweep', outcome, message, action: summary.errors.length ? 'See the detail; the next daily run will try again.' : null, detail: { ...summary, ms: Date.now() - started } });
+  return { ok: outcome === 'ok', ...summary };
+}
