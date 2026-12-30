@@ -11,6 +11,8 @@ import { clock, commitmentOf, firstName, longDate, shortDate, splitPrice, timeAg
 import { STAGE } from '../lib/stage';
 import { Failure, Note } from '../ui/Chrome';
 import { Arrow, Check, Download, Pen, Redo, Send } from '../ui/Icons';
+import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
+import { TestInboxHint, TestModeBox } from '../ui/TestMode';
 
 type Bundle = { p: ProposalRow; sections: SectionData[]; events: EventRow[] };
 
@@ -358,7 +360,8 @@ function NextAction(props: {
     } else if (confirmSend) {
       body = (
         <>
-          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.{testModeNote(p.intake.client_email)}</span>
+          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.</span>
+          {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} />}
           <div className="row-actions">
             <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? 'Sending…' : <>Send now <Send /></>}</button>
             <button className="btn quiet" onClick={() => setConfirmSend(false)}>Cancel</button>
@@ -371,7 +374,7 @@ function NextAction(props: {
           <button className="btn primary" disabled={!!busy} onClick={() => setConfirmSend(true)}>
             {p.status === 'delivery_failed' ? <><Redo /> Try sending again</> : <>Send to client <Send /></>}
           </button>
-          {testModeNote(p.intake.client_email) && <span className="why">{testModeNote(p.intake.client_email)}</span>}
+          {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} />}
         </>
       );
     }
@@ -379,6 +382,7 @@ function NextAction(props: {
     body = isSales && !p.client_link_revoked ? (
       <>
         <span className="why">Sent. The client’s link shows only this approved version.</span>
+        {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} sent />}
         <button className="btn danger" disabled={!!busy} onClick={() => act('revoke_link', '/api/transition', { ...base, action: 'revoke_link' })}>Withdraw link</button>
       </>
     ) : (
@@ -388,12 +392,6 @@ function NextAction(props: {
     body = <span className="why">{STAGE[p.status].word}.</span>;
   }
   return <div className="next">{body}</div>;
-}
-
-/** Resend's test mode delivers only to the account owner, so say so before a send rather than after. */
-function testModeNote(email: string): string {
-  if (!__EMAIL_TEST_MODE__ || email.trim().toLowerCase() === 'delivered@resend.dev') return '';
-  return ' Email is in test mode: it reaches only the Resend account owner. To test a send, use delivered@resend.dev as the client email.';
 }
 
 /** The price: its lead amount set very large, the terms after it small. Without a clear amount, size by length. */
@@ -622,6 +620,9 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
               )}
               {check.errors[k] && <span className="err">{check.errors[k]}</span>}
               {!check.errors[k] && gaps.includes(k) && <span className="gap-note">Blank: blocks approval</span>}
+              {k === 'client_email' && EMAIL_TEST_MODE && !check.errors[k] && (
+                <TestInboxHint email={values.client_email} readOnly={!editable} onUse={() => setValues({ ...values, client_email: TEST_INBOX })} />
+              )}
             </label>
           ))}
           <div className="field wide">

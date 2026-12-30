@@ -4,6 +4,8 @@ import type { ApiFailure } from '../lib/api';
 import type { Profile } from '../lib/data';
 import { supabase } from '../lib/supabase';
 import { Alert, Info } from './Icons';
+import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
+
 
 export function TopBar({ me }: { me: Profile }) {
   return (
@@ -14,6 +16,11 @@ export function TopBar({ me }: { me: Profile }) {
         {me.role === 'sales' && <NavLink to="/new">New proposal</NavLink>}
       </nav>
       <div className="who">
+        {EMAIL_TEST_MODE && (
+          <span className="mode-pill" title={`Email is in test mode until a sending domain is verified. Use ${TEST_INBOX} as a client email to try a send.`}>
+            Email test mode
+          </span>
+        )}
         <span className="small">
           {me.full_name} <span className="muted">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
         </span>

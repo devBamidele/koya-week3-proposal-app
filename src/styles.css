@@ -1550,4 +1550,55 @@ textarea::placeholder,
 .preview-bar { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
   padding: .7rem 1.1rem; margin: 0 0 1rem; border: 1px solid var(--line, #d9d6cf); border-radius: 8px; background: #fff8e6; font-size: .9rem; }
 .preview-link { margin: -.4rem 0 1rem; text-align: right; }
-.send-note { display: block; margin-top: .45rem; }
+
+/* ---------- Email test mode: a known, handled state, styled as information, never as an error ---------- */
+
+.mode-pill {
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--stone);
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.test-hint .linkish {
+  font-size: inherit;
+}
+
+.test-box {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+  width: 100%;
+  max-width: 34ch;
+  padding: 0.75rem 0.85rem;
+  background: var(--ground-2);
+  border-left: 2px solid var(--rule-strong);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.test-box > .icon {
+  color: var(--stone);
+  margin-top: 0.15rem;
+}
+
+.test-box strong {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.test-box span {
+  color: var(--ink-2);
+}
+
+.test-box code {
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}

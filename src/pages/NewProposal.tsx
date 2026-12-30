@@ -7,6 +7,8 @@ import type { Profile } from '../lib/data';
 import { MAX_FILE_BYTES, MAX_FILES, MAX_FORM_BYTES, OK_TYPES, readAsBase64 } from '../lib/files';
 import { Failure } from '../ui/Chrome';
 import { Arrow } from '../ui/Icons';
+import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
+import { TestInboxHint } from '../ui/TestMode';
 
 
 interface Picked {
@@ -103,6 +105,7 @@ export function NewProposal({ me }: { me: Profile }) {
           <input type={opts.type ?? 'text'} value={values[k]} onChange={set(k)} autoComplete={opts.auto ?? 'off'} aria-invalid={Boolean(err)} maxLength={maxFor(k)} />
         )}
         {HINTS[k] && !err && <span className="hint">{HINTS[k]}</span>}
+        {k === 'client_email' && EMAIL_TEST_MODE && <TestInboxHint email={values.client_email} onUse={() => setValues((v) => ({ ...v, client_email: TEST_INBOX }))} />}
         {err && <span className="err">{err}</span>}
         {!err && isGap && <span className="gap-note">Blank: shows as a gap and blocks approval until filled.</span>}
         {!err && warn && <span className="hint">{warn}</span>}
