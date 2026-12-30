@@ -1,6 +1,6 @@
 // Client delivery email, built from the Koya client email template, sent through Resend.
 import { Resend } from 'resend';
-import { AppError } from './errors.js';
+import { AppError, redactEmails } from './errors.js';
 import { splitPrice } from './price.js';
 import type { Intake } from './types.js';
 
@@ -103,6 +103,9 @@ Koya Talent`;
 /** How long to wait for the email service before treating the outcome as unknown (well inside the function's 60 s limit). */
 export const EMAIL_TIMEOUT_MS = 20_000;
 
+/** Resend's test inbox: it accepts any email and marks it delivered, without a person receiving it. */
+export const TEST_INBOX = 'delivered@resend.dev';
+
 /**
  * Turn an email-service failure into a plain message, and say whether the email MAY have gone out.
  * - Definitely not sent (a 4xx refusal, or a 429 limit): safe to send again with a NEW idempotency key.
@@ -112,7 +115,7 @@ export const EMAIL_TIMEOUT_MS = 20_000;
  */
 export function classifyEmailFailure(err: { statusCode: number | null; name?: string; message?: string }): AppError {
   const code = err.statusCode ?? 0;
-  const msg = err.message ?? 'unknown error';
+  const msg = redactEmails(err.message ?? 'unknown error');
   const uncertain = code === 0 || code >= 500 || code === 409;
   if (uncertain) {
     const why = code === 409 && err.name === 'invalid_idempotent_request'
@@ -124,10 +127,14 @@ export function classifyEmailFailure(err: { statusCode: number | null; name?: st
     return new AppError(504, 'send', why, action, { statusCode: code || null, name: err.name, error: msg.slice(0, 300), uncertain: true });
   }
   // Resend's test mode only delivers to the account owner's address: the most likely failure in this setup.
+  const testMode = code === 403 || /only send testing emails|verify a domain/i.test(msg);
+  if (testMode) {
+    return new AppError(502, 'send', 'The email service is in test mode, so it only delivers to the account owner, not to this address.',
+      `To try a send, change the client email to ${TEST_INBOX} (it accepts the email without delivering it), then send it for approval again. The client has not been emailed.`,
+      { statusCode: code, name: err.name, uncertain: false, testMode: true });
+  }
   const action =
-    code === 403 || /only send testing emails|verify a domain/i.test(msg)
-      ? 'The email service is in test mode and can only send to the account owner. Use that address as the client email, or verify a sending domain in Resend.'
-      : code === 422 || code === 400
+    code === 422 || code === 400
         ? 'Check the client email address on the intake, then send again.'
         : code === 429
           ? 'The email service is limiting requests. Wait a minute and send again.'

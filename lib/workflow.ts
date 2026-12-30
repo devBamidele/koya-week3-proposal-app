@@ -674,6 +674,10 @@ export async function clientView(token: string) {
   const { data: recent } = await db().from('events').select('id').eq('proposal_id', prop.id).eq('step', 'client_view').eq('outcome', 'ok')
     .gte('created_at', new Date(Date.now() - VIEW_LOG_EVERY_MS).toISOString()).limit(1);
   if (!recent?.length) await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'ok', message: 'The client opened the proposal link.' });
+  return clientDoc(prop, sections, validUntil, pdfUrl);
+}
+
+function clientDoc(prop: Proposal, sections: { key: SectionKey; body: string }[], validUntil: string | null, pdfUrl: string | null) {
   const i = prop.intake;
   return {
     ref: prop.ref,
@@ -686,6 +690,19 @@ export async function clientView(token: string) {
     sections: sections.map((s) => ({ key: s.key, title: SECTION_TITLES[s.key], body: s.body })),
     pdfUrl,
   };
+}
+
+/**
+ * The client page as the client would see it, for a signed-in team member. Lets the team (and a reviewer, whose
+ * inbox the test-mode email service can't reach) check the client's view without the emailed link.
+ * Read-only, nothing is logged as a client view, and no PDF link is handed out.
+ */
+export async function clientPreview(ctx: Ctx, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AppError(404, 'client_view', 'That proposal does not exist.', 'Go back to the in-tray.');
+  ctx.proposalId = id;
+  const { p, sections } = await loadProposal(id);
+  const issued = p.sent_at;
+  return { ...clientDoc(p, sections, issued ? linkValidUntil(issued) : null, null), preview: true, status: p.status };
 }
 
 

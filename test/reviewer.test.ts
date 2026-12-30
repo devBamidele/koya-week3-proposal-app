@@ -1,0 +1,34 @@
+// Reviewer fixes (30 Dec): provider text never shows an email address, and test mode says what to do.
+import { describe, expect, it } from 'vitest';
+import { classifyEmailFailure, TEST_INBOX } from '../lib/email';
+import { redactEmails } from '../lib/errors';
+
+describe('redactEmails', () => {
+  it('hides every address and leaves the rest', () => {
+    expect(redactEmails('only send to your own email address (someone.name+x@gmail.com) or ops@mail.co.uk.'))
+      .toBe('only send to your own email address ([email hidden]) or [email hidden].');
+    expect(redactEmails('Fee £5,000 @ 50% on signature')).toBe('Fee £5,000 @ 50% on signature');
+  });
+});
+
+describe('Resend test-mode refusal', () => {
+  const real = {
+    statusCode: 403, name: 'validation_error',
+    message: 'You can only send testing emails to your own email address (owner.person@gmail.com). To send emails to other recipients, please verify a domain at resend.com/domains',
+  };
+  it('names no address and points at the test inbox', () => {
+    const e = classifyEmailFailure(real);
+    const all = `${e.message} ${e.action} ${JSON.stringify(e.detail)}`;
+    expect(all).not.toMatch(/gmail|owner\.person/);
+    expect(e.action).toContain(TEST_INBOX);
+    expect(e.action).toMatch(/has not been emailed/);
+    expect(e.detail).toMatchObject({ uncertain: false, testMode: true });
+  });
+  it('is recognised by its wording even without a 403', () => {
+    expect(classifyEmailFailure({ ...real, statusCode: 422 }).detail).toMatchObject({ testMode: true });
+  });
+  it('hides addresses in other refusals too', () => {
+    const e = classifyEmailFailure({ statusCode: 422, message: 'Invalid `to` field: bad@@example..com and x@y.com' });
+    expect(e.message).not.toContain('x@y.com');
+  });
+});

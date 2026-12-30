@@ -2,7 +2,7 @@
 // failure into { error: { message, action, step } } plus a log row on the proposal it affected.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, isTransient, logEvent } from './db.js';
-import { AppError } from './errors.js';
+import { AppError, redactEmails } from './errors.js';
 import type { Role } from './types.js';
 
 export interface User {
@@ -91,6 +91,10 @@ export function handler(methods: string[], fn: Handler, opts: { auth?: boolean }
           ? err
           : new AppError(500, 'server', 'Something unexpected went wrong on the server.', 'Try again. If it keeps happening, the admin can find the details in the Vercel logs.', { message: String(err).slice(0, 300) });
       if (!(err instanceof AppError)) console.error('[unexpected]', err);
+      // Provider text (Resend, Claude, Supabase) can contain an email address: hide it before it is shown or logged.
+      e.message = redactEmails(e.message);
+      e.action = redactEmails(e.action);
+      if (e.detail) e.detail = JSON.parse(redactEmails(JSON.stringify(e.detail)));
       let logged: boolean | null = null;
       // 401/403/404/409 are not failures of the proposal; everything else is logged against it.
       if (ctx.proposalId && !e.detail?.logged && ![401, 403, 404, 409].includes(e.status)) {

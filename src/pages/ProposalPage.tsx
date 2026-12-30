@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { blockers, openItemCount } from '../../lib/blockers';
 import { isBlocking } from '../../lib/checks';
 import { validateIntake } from '../../lib/intake';
@@ -172,6 +172,9 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
               sub={p.status === 'sent' ? (p.client_link_revoked ? 'Link withdrawn' : lastView ? `Opened ${timeAgo(lastView.created_at)} ago` : `${shortDate(p.sent_at)} · not opened`) : p.status === 'delivery_failed' ? 'Not delivered' : ''}
             />
           </ol>
+          {sections.length > 0 && (
+            <p className="preview-link small"><Link className="linkish" to={`/proposals/${p.id}/preview`}>Preview as the client sees it</Link></p>
+          )}
 
           <div className="sections">
             {drafting && (
@@ -355,7 +358,7 @@ function NextAction(props: {
     } else if (confirmSend) {
       body = (
         <>
-          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.</span>
+          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.{testModeNote(p.intake.client_email)}</span>
           <div className="row-actions">
             <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? 'Sending…' : <>Send now <Send /></>}</button>
             <button className="btn quiet" onClick={() => setConfirmSend(false)}>Cancel</button>
@@ -364,9 +367,12 @@ function NextAction(props: {
       );
     } else {
       body = (
-        <button className="btn primary" disabled={!!busy} onClick={() => setConfirmSend(true)}>
-          {p.status === 'delivery_failed' ? <><Redo /> Try sending again</> : <>Send to client <Send /></>}
-        </button>
+        <>
+          <button className="btn primary" disabled={!!busy} onClick={() => setConfirmSend(true)}>
+            {p.status === 'delivery_failed' ? <><Redo /> Try sending again</> : <>Send to client <Send /></>}
+          </button>
+          {testModeNote(p.intake.client_email) && <span className="why">{testModeNote(p.intake.client_email)}</span>}
+        </>
       );
     }
   } else if (p.status === 'sent') {
@@ -382,6 +388,12 @@ function NextAction(props: {
     body = <span className="why">{STAGE[p.status].word}.</span>;
   }
   return <div className="next">{body}</div>;
+}
+
+/** Resend's test mode delivers only to the account owner, so say so before a send rather than after. */
+function testModeNote(email: string): string {
+  if (!__EMAIL_TEST_MODE__ || email.trim().toLowerCase() === 'delivered@resend.dev') return '';
+  return ' Email is in test mode: it reaches only the Resend account owner. To test a send, use delivered@resend.dev as the client email.';
 }
 
 /** The price: its lead amount set very large, the terms after it small. Without a clear amount, size by length. */

@@ -1545,3 +1545,9 @@ textarea::placeholder,
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+/* Team preview of the client page */
+.preview-bar { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: .7rem 1.1rem; margin: 0 0 1rem; border: 1px solid var(--line, #d9d6cf); border-radius: 8px; background: #fff8e6; font-size: .9rem; }
+.preview-link { margin: -.4rem 0 1rem; text-align: right; }
+.send-note { display: block; margin-top: .45rem; }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+import { api } from '../lib/api';
 import { longDate, commitmentOf } from '../lib/format';
 import { Download } from '../ui/Icons';
 import { PriceFig, Prose } from './ProposalPage';
@@ -14,28 +15,33 @@ interface ClientDoc {
   valid_until: string | null;
   sections: { key: string; title: string; body: string }[];
   pdfUrl: string | null;
+  preview?: boolean;
+  status?: string;
 }
 
 /** What the client sees: only the approved text, as a finished document. No sign-in; the link's token is the key. */
-export function ClientProposal() {
-  const { token = '' } = useParams();
+export function ClientProposal({ preview = false }: { preview?: boolean }) {
+  const { token = '', id = '' } = useParams();
   const [doc, setDoc] = useState<ClientDoc | null>(null);
   const [problem, setProblem] = useState<{ message: string; action: string } | null>(null);
 
   useEffect(() => {
     document.title = 'Proposal from Koya Talent';
-    fetch(`/api/client?t=${encodeURIComponent(token)}`)
-      .then(async (r) => {
-        const j = await r.json().catch(() => null);
-        if (!r.ok) throw j?.error ?? { message: 'This proposal could not be loaded.', action: 'Try again in a moment.' };
-        return j as ClientDoc;
-      })
+    // A team preview is signed in and goes by the proposal's id; a client goes by the link's token.
+    const load = preview
+      ? api<ClientDoc>(`/api/client?id=${encodeURIComponent(id)}`)
+      : fetch(`/api/client?t=${encodeURIComponent(token)}`).then(async (r) => {
+          const j = await r.json().catch(() => null);
+          if (!r.ok) throw j?.error ?? { message: 'This proposal could not be loaded.', action: 'Try again in a moment.' };
+          return j as ClientDoc;
+        });
+    load
       .then((d) => {
         setDoc(d);
         document.title = `${d.ref} · Proposal for ${d.company_name}`;
       })
-      .catch((e) => setProblem({ message: e.message ?? String(e), action: e.action ?? '' }));
-  }, [token]);
+      .catch((e) => setProblem({ message: e.message ?? String(e), action: e.action ?? e.failure?.action ?? '' }));
+  }, [token, id, preview]);
 
   if (problem) {
     return (
@@ -55,6 +61,15 @@ export function ClientProposal() {
 
   return (
     <main className="client">
+      {preview && (
+        <div className="preview-bar" role="note">
+          <span>
+            <strong>Preview.</strong> This is the page the client’s link opens.
+            {doc.status !== 'sent' && ' Until it is approved and sent, it shows the current draft, and the client can’t see it.'}
+          </span>
+          <Link className="btn quiet" to={`/proposals/${id}`}>Back to the proposal</Link>
+        </div>
+      )}
       <header className="client-bar">
         <span className="mark">Koya Talent</span>
         <span className="muted small tnum">{doc.ref}</span>

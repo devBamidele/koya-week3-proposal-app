@@ -60,6 +60,7 @@ function Team() {
         <Route path="/" element={<InTray me={me} people={people} />} />
         <Route path="/new" element={<NewProposal me={me} />} />
         <Route path="/proposals/:id" element={<ProposalPage me={me} people={people} />} />
+        <Route path="/proposals/:id/preview" element={<ClientProposal preview />} />
         <Route path="*" element={<Note title="Page not found." />} />
       </Routes>
     </div>
