@@ -58,7 +58,7 @@ Koya Talent`;
 @media (max-width:540px){ .sheet{padding:28px 20px !important} h1{font-size:28px !important} }
 </style></head>
 <body style="margin:0;padding:0;background:${C.ground}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(`${ref}: ${price}. ${time}`)}</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(`${ref}: ${price.replace(/[.\s]+$/, '')}. ${time}`)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.ground}"><tr><td align="center" style="padding:12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:${C.ground}">
 <tr><td class="sheet" style="padding:36px 32px 28px">

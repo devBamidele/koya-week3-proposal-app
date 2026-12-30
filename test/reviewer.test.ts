@@ -35,3 +35,17 @@ describe('Resend test-mode refusal', () => {
     expect(e.message).not.toContain('x@y.com');
   });
 });
+
+describe('client email preview line', () => {
+  it('keeps the price word for word and never doubles a full stop', async () => {
+    const { clientEmail } = await import('../lib/email');
+    const intake = {
+      client_name: 'Tom Reid', client_email: 'tom@example.com', company_name: 'Inbox Check Ltd', date_of_call: '2026-12-29',
+      salesperson_name: 'Sam Okafor', client_needs_summary: 'x', project_scope: 'x', goals_and_objectives: 'x', recommended_services: 'x',
+      proposed_timeline: '6 weeks from kick-off on 1 February 2027.', estimated_pricing: '£9,500 fixed fee, half on signature and half on launch.',
+    };
+    const { html } = clientEmail(intake as never, 'https://example.com/p/abc', 'KT-0017');
+    const pre = html.match(/display:none[^>]*>([^<]*)</)![1];
+    expect(pre).toBe('KT-0017: £9,500 fixed fee, half on signature and half on launch. 6 weeks from kick-off on 1 February 2027.');
+  });
+});
