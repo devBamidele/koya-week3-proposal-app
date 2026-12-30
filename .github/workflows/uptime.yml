@@ -24,9 +24,11 @@ jobs:
         env:
           URL: ${{ inputs.drill && 'https://koya-week3-proposal-app.vercel.app/api/drill-missing-page' || 'https://koya-week3-proposal-app.vercel.app/api/health' }}
         run: |
-          body=$(curl -sS --max-time 30 --retry 2 --retry-delay 10 "$URL" 2>&1) || { echo "reason=The app did not answer: ${body:0:300}" >> "$GITHUB_OUTPUT"; echo "::error::App did not answer"; exit 1; }
+          # One line only: GitHub's output file rejects a value with line breaks in it.
+          fail() { echo "reason=$1: $(printf '%s' "$2" | tr '\r\n' '  ' | cut -c1-300)" >> "$GITHUB_OUTPUT"; echo "::error::$1"; exit 1; }
+          body=$(curl -sS --max-time 30 --retry 2 --retry-delay 10 "$URL" 2>&1) || fail "The app did not answer" "$body"
           echo "$body"
-          echo "$body" | grep -q '"ok":true' || { echo "reason=Health check failed: ${body:0:300}" >> "$GITHUB_OUTPUT"; echo "::error::Health check failed"; exit 1; }
+          echo "$body" | grep -q '"ok":true' || fail "Health check failed" "$body"
 
       - name: Email an alert
         if: failure()
