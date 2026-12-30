@@ -7,7 +7,7 @@ export interface Figure {
   raw: string; // as written, e.g. "$12k"
   value: number; // 12000
   cls: FigureClass;
-  unit: string; // 'weeks' for durations, '' otherwise
+  unit: string; // 'weeks' for durations, 'GBP' for money with a stated currency, a year for dates, '' otherwise
 }
 
 const CURRENCY_SYMBOL = '[$€£₦¥]';
@@ -31,6 +31,8 @@ const DATE = new RegExp(
   `\\b(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?)\\b(?:,?\\s+(\\d{4})\\b)?`,
   'gi',
 );
+
+const SYMBOL_CODE: Record<string, string> = { $: 'USD', '€': 'EUR', '£': 'GBP', '₦': 'NGN', '¥': 'JPY' };
 
 const MULT: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, bn: 1e9, billion: 1e9 };
 
@@ -67,7 +69,8 @@ export function extractFigures(text: string): Figure[] {
     let value = Number(int.replace(/,/g, '') + (frac ? `.${frac}` : ''));
     if (mag) value *= MULT[mag.toLowerCase()] ?? 1;
     const cls: FigureClass = sym || codeBefore || codeAfter ? 'money' : pct ? 'percent' : dur ? 'duration' : mag ? 'money' : 'plain';
-    out.push({ raw: raw.trim(), value: Math.round(value * 100) / 100, cls, unit: dur ? durationUnit(dur) : '' });
+    const currency = sym ? SYMBOL_CODE[sym] : (codeBefore ?? codeAfter ?? '').toUpperCase();
+    out.push({ raw: raw.trim(), value: Math.round(value * 100) / 100, cls, unit: dur ? durationUnit(dur) : cls === 'money' ? currency : '' });
   }
   return out;
 }
@@ -85,7 +88,11 @@ function matches(f: Figure, pool: Figure[]): boolean {
     if (p.value !== f.value) return false;
     if (f.cls === 'duration') return p.cls === 'duration' && p.unit === f.unit; // "8 months" must not pass on "8 weeks"
     if (f.cls === 'date') return p.cls === 'date' && (!f.unit || !p.unit || f.unit === p.unit); // same day and month; year if both give one
-    return true; // money/percent/plain: the same value anywhere in the source counts ("12000" supports "$12,000")
+    // Money must be backed by money in the same currency when both state one ("$18,500" must not pass on "£18,500"),
+    // or by a bare number ("12000" supports "$12,000"); never by a percentage or a duration ("£50" must not pass on "50%").
+    if (f.cls === 'money') return (p.cls === 'money' && (!f.unit || !p.unit || f.unit === p.unit)) || p.cls === 'plain';
+    if (f.cls === 'percent') return p.cls === 'percent'; // "50%" needs a percentage, not "£50" or "50 users"
+    return true; // a bare number: the same value anywhere in the source counts
   });
 }
 

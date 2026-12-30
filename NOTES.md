@@ -158,7 +158,7 @@ Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission fo
 - **Every call** is logged in `generations` with model, tokens and time, which is the evidence for the model trial.
 
 **Model**
-- **Default `claude-opus-5-6`, effort medium**, set by `CLAUDE_MODEL` and `CLAUDE_EFFORT`. To be measured against Sonnet 5.6 and Haiku 5.5 before deciding.
+- **Default `claude-sonnet-5-6`, effort medium** (changed from Opus after the model trial below; the code default was only updated on 30 Dec, until then it relied on the Vercel setting), set by `CLAUDE_MODEL` and `CLAUDE_EFFORT`.
 - **Prices (claude-api skill, cached 10 Dec 2026), per million tokens in/out:** Opus 5.6 $4/$20, Sonnet 5.6 $2/$10, Haiku 5.5 $0.10/$0.50.
 - **Server-side refusal fallback** is on for Opus and Sonnet (`fallbacks: "default"`); Haiku has none.
 - **Opus 5.6 needs 30-day data retention** on the API account.

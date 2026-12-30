@@ -185,7 +185,9 @@ export async function renderPdf(input: { ref: string; intake: Intake; sections: 
   w.text('Timeline', rightX, 8, 'sans', STONE);
   let leftY: number;
   if (price.lead) {
-    const size = price.lead.length > 8 ? 34 : 46;
+    // Largest size that fits the column: a long amount ("NGN 12,500,000.00") must not run into the timeline.
+    let size = price.lead.length > 8 ? 34 : 46;
+    while (size > 16 && width(price.lead, 'sans', size, f) > half) size -= 2;
     w.y = top - 18 - size - 2;
     w.text(price.lead, M.x - 2, size, 'sans');
     leftY = w.y;

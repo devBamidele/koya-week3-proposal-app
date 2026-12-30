@@ -97,36 +97,73 @@ Koya Talent`;
   return { subject, text, html };
 }
 
+/** How long to wait for the email service before treating the outcome as unknown (well inside the function's 60 s limit). */
+export const EMAIL_TIMEOUT_MS = 20_000;
+
 /**
- * Send once. The idempotency key is the same for every retry of the same delivery attempt, so a
- * timed-out request that actually went through is not delivered twice (Resend keeps keys for 24 hours).
+ * Turn an email-service failure into a plain message, and say whether the email MAY have gone out.
+ * - Definitely not sent (a 4xx refusal, or a 429 limit): safe to send again with a NEW idempotency key.
+ * - Unknown (no answer, a timeout, a 5xx, or a 409 about the idempotency key): the email may have left.
+ *   The retry must reuse the SAME key and the same email, so the service returns the first result instead of
+ *   delivering a second copy. That only holds while the service keeps the key: 24 hours.
  */
-export async function sendClientEmail(opts: { to: string; replyTo: string; subject: string; text: string; html: string; idempotencyKey: string }): Promise<string> {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) throw new AppError(500, 'send', 'The server has no email key.', 'Add RESEND_API_KEY to the Vercel environment variables and redeploy.');
+export function classifyEmailFailure(err: { statusCode: number | null; name?: string; message?: string }): AppError {
+  const code = err.statusCode ?? 0;
+  const msg = err.message ?? 'unknown error';
+  const uncertain = code === 0 || code >= 500 || code === 409;
+  if (uncertain) {
+    const why = code === 409 && err.name === 'invalid_idempotent_request'
+      ? 'An earlier attempt for this proposal already reached the email service with different details, so it may have been delivered.'
+      : 'The email service did not confirm the send, so the email may or may not have reached the client.';
+    const action = code === 409 && err.name === 'invalid_idempotent_request'
+      ? 'Check the Resend dashboard for this proposal before sending again.'
+      : 'Send again: it repeats the same email with the same key, so the client will not get a second copy. If the first try was over 24 hours ago, check the Resend dashboard first.';
+    return new AppError(504, 'send', why, action, { statusCode: code || null, name: err.name, error: msg.slice(0, 300), uncertain: true });
+  }
+  // Resend's test mode only delivers to the account owner's address: the most likely failure in this setup.
+  const action =
+    code === 403 || /only send testing emails|verify a domain/i.test(msg)
+      ? 'The email service is in test mode and can only send to the account owner. Use that address as the client email, or verify a sending domain in Resend.'
+      : code === 422 || code === 400
+        ? 'Check the client email address on the intake, then send again.'
+        : code === 429
+          ? 'The email service is limiting requests. Wait a minute and send again.'
+          : 'Send again. If it keeps failing, check the Resend dashboard.';
+  return new AppError(502, 'send', `The email service refused the message: ${msg}`, `${action} The client has not been emailed.`, { statusCode: code, name: err.name, uncertain: false });
+}
+
+type SendFn = (payload: Record<string, unknown>, opts: { idempotencyKey: string }) => Promise<{ data: { id: string } | null; error: { statusCode: number | null; name?: string; message?: string } | null }>;
+
+/**
+ * Send once, with an idempotency key the caller keeps for every retry of an unknown outcome (see classifyEmailFailure).
+ * Throws an AppError whose detail.uncertain says whether the email may have gone out.
+ */
+export async function sendClientEmail(
+  opts: { to: string; replyTo: string; subject: string; text: string; html: string; idempotencyKey: string },
+  sendFn?: SendFn,
+  timeoutMs = EMAIL_TIMEOUT_MS,
+): Promise<string> {
+  let send = sendFn;
+  if (!send) {
+    const key = process.env.RESEND_API_KEY;
+    if (!key) throw new AppError(500, 'send', 'The server has no email key.', 'Add RESEND_API_KEY to the Vercel environment variables and redeploy.', { uncertain: false });
+    const resend = new Resend(key);
+    send = (payload, o) => resend.emails.send(payload as unknown as Parameters<typeof resend.emails.send>[0], o) as ReturnType<SendFn>;
+  }
   const from = process.env.EMAIL_FROM || 'Koya Talent Proposals <onboarding@resend.dev>';
-  let res;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let res: Awaited<ReturnType<SendFn>>;
   try {
-    res = await new Resend(key).emails.send(
-      { from, to: [opts.to], replyTo: opts.replyTo, subject: opts.subject, text: opts.text, html: opts.html },
-      { idempotencyKey: opts.idempotencyKey },
-    );
+    res = await Promise.race([
+      send({ from, to: [opts.to], replyTo: opts.replyTo, subject: opts.subject, text: opts.text, html: opts.html }, { idempotencyKey: opts.idempotencyKey }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer after ${timeoutMs / 1000} s`)), timeoutMs); }),
+    ]);
   } catch (err) {
-    throw new AppError(504, 'send', 'Could not reach the email service.', 'Try sending again. The client has not been emailed.', { error: String(err).slice(0, 300) });
+    // A thrown error or our own timeout: the request may still have reached the service.
+    throw classifyEmailFailure({ statusCode: null, name: 'no_answer', message: String(err) });
+  } finally {
+    clearTimeout(timer);
   }
-  if (res.error) {
-    const code = res.error.statusCode ?? 0;
-    const msg = res.error.message ?? 'unknown error';
-    // Resend's test mode only delivers to the account owner's address: the most likely failure in this setup.
-    const action =
-      code === 403 || /only send testing emails|verify a domain/i.test(msg)
-        ? 'The email service is in test mode and can only send to the account owner. Use that address as the client email, or verify a sending domain in Resend.'
-        : code === 422 || code === 400
-          ? 'Check the client email address on the intake, then send again.'
-          : code === 429
-            ? 'The email service is limiting requests. Wait a minute and send again.'
-            : 'Send again. If it keeps failing, check the Resend dashboard.';
-    throw new AppError(502, 'send', `The email service refused the message: ${msg}`, `${action} The client has not been emailed.`, { statusCode: code, name: res.error.name });
-  }
+  if (res.error || !res.data) throw classifyEmailFailure(res.error ?? { statusCode: null, message: 'empty answer' });
   return res.data.id;
 }

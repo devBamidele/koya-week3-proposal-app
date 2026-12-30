@@ -495,7 +495,7 @@ function SectionModule(props: {
           {s.sources_used.length > 0 && <span className="small muted">Drew on: {s.sources_used.join(', ')}</span>}
           {editable && !editing && (
             <div className="row-actions">
-              <button className="btn" onClick={() => setEditing(true)}><Pen /> Edit</button>
+              {!copied && <button className="btn" onClick={() => setEditing(true)}><Pen /> Edit</button>}
               {copied ? (
                 <>
                   <button className="btn" disabled={!!busy} onClick={() => act(`regen-${s.key}`, '/api/section', { ...base, action: 'regenerate', instruction: '' })}><Redo /> Refresh from intake</button>

@@ -101,3 +101,21 @@ describe('validateIntake', () => {
     expect(validateIntake({ ...base, estimated_pricing: 'competitive, to discuss' }, today).warnings.estimated_pricing).toBeTruthy();
   });
 });
+
+// Must-fix 6 (30 Dec): a figure must match the same KIND of figure, not just the same number.
+describe('checkFigures: currency and figure type', () => {
+  const intake = 'Estimated pricing: £18,500 fixed fee, 50% on signature. Timeline: 12 weeks.';
+  it('a different currency for the same amount is flagged', () => {
+    expect(checkFigures('The fee is $18,500.', intake, '')).toHaveLength(1);
+    expect(checkFigures('The fee is GBP 18,500.', intake, '')).toEqual([]);
+    expect(checkFigures('The fee is £18.5k.', intake, '')).toEqual([]);
+  });
+  it('money is not backed by a percentage or a duration, nor a percentage by money', () => {
+    expect(checkFigures('A deposit of £50 on signature.', intake, '')).toHaveLength(1);
+    expect(checkFigures('£12 per seat.', intake, '')).toHaveLength(1);
+    expect(checkFigures('An 18,500% return.', intake, '')).toHaveLength(1);
+  });
+  it('a bare number in the intake still supports the same amount with a currency', () => {
+    expect(checkFigures('A fee of $12,000.', 'Budget around 12000', '')).toEqual([]);
+  });
+});

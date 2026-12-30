@@ -28,7 +28,7 @@ import { blockers } from './blockers.js';
 import { callClaude, EFFORT, MODEL, type CallLog } from './claude.js';
 import { db, dbError, loadProposal, logEvent, saveProposal, withRetry, type Proposal, type StoredDoc, type StoredSection } from './db.js';
 import { clientEmail, sendClientEmail } from './email.js';
-import { AppError } from './errors.js';
+import { AppError, conflict } from './errors.js';
 import { fault, faultOn, type Ctx } from './http.js';
 import { validateIntake } from './intake.js';
 import { renderPdf } from './pdf.js';
@@ -221,6 +221,8 @@ export async function regenerateSection(ctx: Ctx, id: string, version: number, k
   if (key === 'timeline' || key === 'pricing') {
     // Copied sections are refreshed from the intake, never written by Claude.
     const body = key === 'timeline' ? copiedTimeline(p.intake, gaps) : copiedPricing(p.intake, gaps);
+    // Already matches the intake: nothing to do, and an approval must not be voided for nothing.
+    if (body === current.body && current.origin === 'copied') return { version: p.version, unchanged: true };
     row = { key, position: current.position, body, origin: 'copied', sources_used: [], flags: flagsFor(key, body, 'copied', [], c) };
     detail = { copied_from_intake: true };
   } else {
@@ -263,6 +265,10 @@ export async function editSection(ctx: Ctx, id: string, version: number, key: Se
   requireEditable(p, 'edit');
   const current = sections.find((s) => s.key === key);
   if (!current) throw new AppError(422, 'edit', 'This proposal has no draft yet.', 'Generate the full draft first.');
+  // Price and timeline have one source, the intake, so the client page, PDF and email can never disagree.
+  if (key === 'timeline' || key === 'pricing') {
+    throw new AppError(422, 'edit', `${SECTION_TITLES[key]} is copied word for word from the intake, so it can't be edited here.`, `Change ${key === 'pricing' ? 'Estimated pricing' : 'Proposed timeline'} in the intake instead.`);
+  }
   const text = body.replace(/\r\n?/g, '\n').trim();
   if (!text) throw new AppError(400, 'edit', `${SECTION_TITLES[key]} can't be empty.`, 'Write the section, or use [[GAP: …]] to mark what is missing.');
   if (text === current.body) return { version: p.version, unchanged: true };
@@ -431,73 +437,97 @@ export async function pdfLink(ctx: Ctx, id: string) {
 
 // Send ---------------------------------------------------------------------------------
 
+/** Idempotency key for one delivery: the same approved text and key generation always give the same key. */
+export function deliveryKey(proposalId: string, approvedHash: string, sendKey: number): string {
+  return `proposal-send/${proposalId}/${approvedHash.slice(0, 24)}/${sendKey}`;
+}
+
+/** After a failed send: keep the key if the email may have gone out (so a retry can't deliver twice); move on only after a definite refusal. */
+export function nextSendKey(current: number, uncertain: boolean): number {
+  return uncertain ? current : current + 1;
+}
+
 export async function send(ctx: Ctx, id: string, version: number, appUrl: string) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
   if (p.status === 'sent') return { version: p.version, alreadySent: true };
+  // The page must show what is being sent. Checked before anything leaves, never after.
+  if (p.version !== version) throw conflict('send');
   if (p.status !== 'approved' && p.status !== 'delivery_failed') throw new AppError(422, 'send', `${p.ref} has not been approved, so it cannot be sent.`, 'Send it for approval first.');
   const hash = contentHash(p.intake, sections);
   if (hash !== p.approved_hash) throw new AppError(409, 'send', 'The text no longer matches what was approved.', 'It needs approving again before it can be sent.');
   if (!p.pdf_path) throw new AppError(422, 'send', 'The PDF has not been created yet.', 'Retry the PDF first.');
 
   // Claim the delivery. The unique (proposal, approved text) row means two clicks or two tabs can't both send.
+  // The claim also fixes the link token and idempotency key, so every retry sends the identical email.
   const delivery = await claimDelivery(p, hash);
   if (delivery.alreadySent) {
     return { version: p.version, alreadySent: true };
   }
 
-  const token = randomBytes(24).toString('base64url');
-  const link = `${appUrl.replace(/\/$/, '')}/p/${token}`;
+  const link = `${appUrl.replace(/\/$/, '')}/p/${delivery.token}`;
   const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined);
   const { data: owner } = await db().from('profiles').select('email').eq('user_id', p.owner_id).maybeSingle();
+  const idempotencyKey = deliveryKey(p.id, hash, delivery.sendKey);
   let providerId: string;
   try {
     fault(ctx, 'send', 'Injected email failure (test).');
-    providerId = await sendClientEmail({ to: p.intake.client_email, replyTo: owner?.email ?? ctx.user.email, ...mail, idempotencyKey: `${p.id}:${hash.slice(0, 24)}:${delivery.attempt}` });
+    providerId = await sendClientEmail({ to: p.intake.client_email, replyTo: owner?.email ?? ctx.user.email, ...mail, idempotencyKey });
   } catch (err) {
     const e = err instanceof AppError ? err : new AppError(502, 'send', String(err), 'Send again.');
-    await db().from('deliveries').update({ status: 'failed', error: e.message.slice(0, 500), updated_at: new Date().toISOString() }).eq('id', delivery.id);
-    await saveProposal(id, version, { status: 'delivery_failed' }, [], {
-      actor_id: ctx.user.id, step: 'send', outcome: 'failed', message: e.message, action: e.action, detail: { ...e.detail, attempt: delivery.attempt, to: p.intake.client_email },
+    const uncertain = e.detail?.uncertain !== false; // anything not known to be a refusal is treated as "may have gone"
+    await withRetry(() => db().from('deliveries')
+      .update({ status: 'failed', error: e.message.slice(0, 500), send_key: nextSendKey(delivery.sendKey, uncertain), updated_at: new Date().toISOString() })
+      .eq('id', delivery.id)).catch((dErr) => console.error('[send-fail-delivery-record-failed]', dErr));
+    await saveProposal(id, p.version, { status: 'delivery_failed' }, [], {
+      actor_id: ctx.user.id, step: 'send', outcome: 'failed', message: e.message, action: e.action, detail: { ...e.detail, attempt: delivery.attempt, send_key: delivery.sendKey, to: p.intake.client_email },
     }, 'send').catch((saveErr) => console.error('[send-fail-record-failed]', saveErr));
     throw new AppError(e.status, 'send', e.message, e.action, { ...e.detail, logged: true });
   }
 
-  // The email is out. From here a failure must say so plainly, because sending again would duplicate it.
-  const tokenHash = createHash('sha256').update(token).digest('hex');
-  try {
-    const { error: dErr } = await db().from('deliveries').update({ status: 'sent', provider_id: providerId, error: null, updated_at: new Date().toISOString() }).eq('id', delivery.id);
-    if (dErr) throw dErr;
-    const newVersion = await saveProposal(id, version, { status: 'sent', sent_at: new Date().toISOString(), client_token_hash: tokenHash, client_link_revoked: false }, [], {
-      actor_id: ctx.user.id, step: 'send', outcome: 'ok', message: `Emailed to ${p.intake.client_name} (${p.intake.client_email}).`, detail: { provider_id: providerId, attempt: delivery.attempt },
-    }, 'send');
-    return { version: newVersion, alreadySent: false };
-  } catch (err) {
-    console.error('[sent-but-not-recorded]', id, providerId, err);
-    throw new AppError(500, 'send', `The email WAS sent (email id ${providerId}), but the app could not record it.`, 'Do not send again. Reload the page; if it still shows unsent, tell the admin, who can mark it sent.', { provider_id: providerId });
+  // The email is out. Record the delivery, the proposal and the log row in one transaction (mark_sent).
+  // If that fails, the delivery keeps its token and key: sending again repeats the identical request, the email
+  // service returns the first result without delivering again, and the record is completed.
+  const tokenHash = createHash('sha256').update(delivery.token).digest('hex');
+  const { data: newVersion, error: mErr } = await withRetry(() => db().rpc('mark_sent', {
+    p_delivery_id: delivery.id, p_proposal_id: id, p_approved_hash: hash, p_provider_id: providerId, p_token_hash: tokenHash,
+    p_event: { actor_id: ctx.user.id, message: `Emailed to ${p.intake.client_name} (${p.intake.client_email}).`, detail: { provider_id: providerId, attempt: delivery.attempt, send_key: delivery.sendKey } },
+  }));
+  if (mErr) {
+    console.error('[sent-but-not-recorded]', id, providerId, mErr);
+    throw new AppError(500, 'send', `The email WAS sent (email id ${providerId}), but the app could not record it.`,
+      'Press Send again in a few minutes. It repeats the identical request, so the client will not get a second copy; it only completes the record.', { provider_id: providerId });
   }
+  return { version: newVersion as number, alreadySent: false };
 }
 
-async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; attempt: number; alreadySent: boolean }> {
-  const { data: inserted, error } = await db().from('deliveries').insert({ proposal_id: p.id, approved_hash: hash, to_email: p.intake.client_email, status: 'sending' }).select('id, attempts').maybeSingle();
-  if (inserted) return { id: inserted.id, attempt: 1, alreadySent: false };
+async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; attempt: number; sendKey: number; token: string; alreadySent: boolean }> {
+  const fresh = randomBytes(24).toString('base64url');
+  const { data: inserted, error } = await db().from('deliveries')
+    .insert({ proposal_id: p.id, approved_hash: hash, to_email: p.intake.client_email, status: 'sending', link_token: fresh, send_key: 1 })
+    .select('id').maybeSingle();
+  if (inserted) return { id: inserted.id, attempt: 1, sendKey: 1, token: fresh, alreadySent: false };
   if (error && error.code !== '23505') throw dbError('send', error);
 
-  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, updated_at').eq('proposal_id', p.id).eq('approved_hash', hash).single();
+  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, send_key, link_token, updated_at').eq('proposal_id', p.id).eq('approved_hash', hash).single();
   if (rErr || !existing) throw dbError('send', rErr);
-  if (existing.status === 'sent') return { id: existing.id, attempt: existing.attempts, alreadySent: true };
+  if (existing.status === 'sent') return { id: existing.id, attempt: existing.attempts, sendKey: existing.send_key, token: '', alreadySent: true };
   if (existing.status === 'sending' && Date.now() - new Date(existing.updated_at).getTime() < SENDING_STALE_MS) {
     throw new AppError(409, 'send', 'This proposal is being sent right now.', 'Wait a moment and reload.');
   }
   // A failed (or crashed) attempt: claim the retry only if nobody else just did (compare-and-set on attempts).
+  // Keep the same token, so the retried email is identical. A row from before tokens were kept gets a new token
+  // and a new key, because its first email (if any) had a different link.
+  const token = existing.link_token ?? fresh;
+  const sendKey = existing.link_token ? existing.send_key : existing.send_key + 1;
   const next = existing.attempts + 1;
   const { data: claimed, error: uErr } = await db().from('deliveries')
-    .update({ status: 'sending', attempts: next, to_email: p.intake.client_email, updated_at: new Date().toISOString() })
+    .update({ status: 'sending', attempts: next, send_key: sendKey, link_token: token, to_email: p.intake.client_email, updated_at: new Date().toISOString() })
     .eq('id', existing.id).eq('attempts', existing.attempts).select('id').maybeSingle();
   if (uErr) throw dbError('send', uErr);
   if (!claimed) throw new AppError(409, 'send', 'Someone else is sending this proposal right now.', 'Wait a moment and reload.');
-  return { id: existing.id, attempt: next, alreadySent: false };
+  return { id: existing.id, attempt: next, sendKey, token, alreadySent: false };
 }
 
 export async function revokeLink(ctx: Ctx, id: string, version: number) {
@@ -571,7 +601,9 @@ export async function sweep(ctx: Ctx) {
   for (const d of stuck ?? []) {
     try {
       const msg = 'The send was interrupted, so it is not known whether the email reached the client.';
-      const action = `Check the Resend dashboard for an email to ${d.to_email} before sending again.`;
+      // The delivery keeps its token and key, so sending again repeats the identical request and is safe while the
+      // email service still remembers the key (24 hours). Older than that, a person must check first.
+      const action = `Send again within 24 hours of the first try: it repeats the identical email, so the client will not get a second copy. After 24 hours, check the Resend dashboard for an email to ${d.to_email} first.`;
       await db().from('deliveries').update({ status: 'failed', error: msg, updated_at: new Date().toISOString() }).eq('id', d.id).eq('status', 'sending');
       const { p } = await loadProposal(d.proposal_id);
       if (p.status === 'approved') {
