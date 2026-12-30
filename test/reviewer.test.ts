@@ -9,6 +9,9 @@ describe('redactEmails', () => {
       .toBe('only send to your own email address ([email hidden]) or [email hidden].');
     expect(redactEmails('Fee £5,000 @ 50% on signature')).toBe('Fee £5,000 @ 50% on signature');
   });
+  it("keeps Resend's test inbox, which is an instruction, not personal data", () => {
+    expect(redactEmails('Use delivered@resend.dev as the client email.')).toBe('Use delivered@resend.dev as the client email.');
+  });
 });
 
 describe('Resend test-mode refusal', () => {

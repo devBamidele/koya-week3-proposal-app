@@ -20,5 +20,6 @@ export const conflict = (step: string) =>
  * It is hidden before any message is shown or logged, so a provider can't leak an address onto the screen.
  */
 export function redactEmails(text: string): string {
-  return text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g, '[email hidden]');
+  // Resend's own test addresses (delivered@resend.dev) are instructions, not personal data, so they stay.
+  return text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g, (m) => (/@resend\.dev$/i.test(m) ? m : '[email hidden]'));
 }
