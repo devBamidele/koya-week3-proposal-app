@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   proposal: null as Record<string, unknown> | null,
   sections: [] as Record<string, unknown>[],
-  saved: [] as { patch: Record<string, unknown>; event: Record<string, unknown> | null }[],
+  saved: [] as { patch: Record<string, unknown>; event: Record<string, unknown> | null; rows?: { flags: { kind: string }[] }[] }[],
   logged: [] as Record<string, unknown>[],
   recentView: false,
   allowance: { allowed: true, used: 1 },
@@ -40,7 +40,7 @@ vi.mock('../lib/db', async (orig) => {
     db: () => fake,
     withRetry: async (call: () => PromiseLike<{ error: unknown }>) => ({ ...(await call()), attempts: 1 }),
     loadProposal: async () => ({ p: structuredClone(state.proposal), sections: structuredClone(state.sections) }),
-    saveProposal: async (_id: string, _v: number, patch: Record<string, unknown>, _rows: unknown, event: Record<string, unknown> | null) => { state.saved.push({ patch, event }); return 9; },
+    saveProposal: async (_id: string, _v: number, patch: Record<string, unknown>, rows: never, event: Record<string, unknown> | null) => { state.saved.push({ patch, event, rows }); return 9; },
     logEvent: async (e: Record<string, unknown>) => { state.logged.push(e); return true; },
   };
 });
@@ -127,5 +127,19 @@ describe('client links', () => {
     state.recentView = true;
     await wf.clientView(token);
     expect(state.logged.filter((e) => e.step === 'client_view')).toHaveLength(1);
+  });
+});
+
+describe('changing only the client email', () => {
+  const change = (fields: Record<string, string>) => wf.updateIntake({ ...(sam as object), body: { intake: fields } } as never, 'p1', 3);
+  const stale = () => state.saved[0].rows!.flatMap((r) => r.flags).filter((f) => f.kind === 'stale');
+  it("doesn't mark Claude's sections for checking, because Claude never sees the email", async () => {
+    await change({ client_email: 'delivered@resend.dev' });
+    expect(stale()).toHaveLength(0);
+    expect(state.saved[0].event!.message).toMatch(/Client email/);
+  });
+  it('still marks them when something Claude used changed', async () => {
+    await change({ client_email: 'delivered@resend.dev', client_needs_summary: 'They now need weekend rotas as well.' });
+    expect(stale()).toHaveLength(1);
   });
 });

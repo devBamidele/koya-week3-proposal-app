@@ -346,9 +346,13 @@ export async function updateIntake(ctx: Ctx, id: string, version: number) {
     }
     // A new price or timeline means every figure must be looked at again: confirmations given before it are dropped.
     const keep = commitmentChanged ? [] : s.flags;
+    // Claude never sees the client's email, so a new address can't make its text out of date.
+    const seen = changed.filter((k) => k !== 'client_email');
     const flags = carrySameBasis(flagsFor(s.key, s.body, s.origin, s.sources_used, c), keep).concat(
-      s.flags.filter((f) => f.kind === 'note'),
-      [{ kind: 'stale', blocking: false, text: `The intake changed (${changed.map((k) => INTAKE_LABELS[k]).join(', ')}) after this section was written. Regenerate it if it is affected.` }],
+      s.flags.filter((f) => f.kind === 'note' || (!seen.length && f.kind === 'stale')),
+      seen.length
+        ? [{ kind: 'stale', blocking: false, text: `The intake changed (${seen.map((k) => INTAKE_LABELS[k]).join(', ')}) after this section was written. Regenerate it if it is affected.` }]
+        : [],
     );
     return { ...s, flags, replaced_by: 'intake_change' };
   });

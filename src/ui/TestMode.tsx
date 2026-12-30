@@ -30,11 +30,11 @@ export function TestModeBox({ email, sent = false }: { email: string; sent?: boo
         {sent ? (
           <span>{inbox ? 'Sent to Resend’s test inbox, so no person received it. Use “Preview as the client sees it” to see their page.' : 'Sent while email was in test mode.'}</span>
         ) : inbox ? (
-          <span>This goes to Resend’s test inbox: the send runs for real and is logged, but no person receives it.</span>
+          <span>Goes to Resend’s test inbox: the send runs for real and is logged, but no person receives it.</span>
         ) : (
           <span>
-            Only the Resend account owner can receive email until a sending domain is verified, so this address will be refused and nothing is sent.
-            To try a send, change the client email to <code>{TEST_INBOX}</code> in the intake. That needs a fresh approval.
+            This address will be refused: until a sending domain is verified, only the account owner receives email.
+            To try a send, use <code>{TEST_INBOX}</code> in the intake, then approve again.
           </span>
         )}
       </div>
