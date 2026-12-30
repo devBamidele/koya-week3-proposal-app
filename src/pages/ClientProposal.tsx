@@ -11,6 +11,7 @@ interface ClientDoc {
   salesperson_name: string;
   date_of_call: string;
   issued: string | null;
+  valid_until: string | null;
   sections: { key: string; title: string; body: string }[];
   pdfUrl: string | null;
 }
@@ -87,6 +88,12 @@ export function ClientProposal() {
                   {longDate(doc.issued)}
                 </dd>
               </div>
+              {doc.valid_until && (
+                <div>
+                  <dt>Valid until</dt>
+                  <dd>{longDate(doc.valid_until)}</dd>
+                </div>
+              )}
             </div>
           </dl>
           {doc.issued && <p className="small muted issued-note">Approved for issue by Koya Talent. This page shows only the approved version.</p>}

@@ -27,7 +27,7 @@ import { carrySameBasis, isBlocking } from './checks.js';
 import { blockers } from './blockers.js';
 import { callClaude, EFFORT, MODEL, type CallLog } from './claude.js';
 import { db, dbError, loadProposal, logEvent, saveProposal, withRetry, type Proposal, type StoredDoc, type StoredSection } from './db.js';
-import { clientEmail, sendClientEmail } from './email.js';
+import { clientDate, clientEmail, sendClientEmail } from './email.js';
 import { AppError, conflict } from './errors.js';
 import { fault, faultOn, type Ctx } from './http.js';
 import { validateIntake } from './intake.js';
@@ -38,6 +38,16 @@ import { INTAKE_LABELS, SECTION_TITLES, type ClaudeSectionKey, type Intake, type
 
 /** Claude calls per person per rolling hour. A busy salesperson drafts a handful of proposals a day; 20 leaves room for regenerations and stops a runaway loop or a stolen login from draining the API budget. */
 export const CLAUDE_CALLS_PER_HOUR = 20;
+/**
+ * A client link works for 90 days after sending. A quote should not stay open forever: prices and availability
+ * change, so after that the client is asked to contact the salesperson for an up-to-date proposal. The email
+ * and the client page both state the date.
+ */
+export const LINK_VALID_DAYS = 90;
+export const linkValidUntil = (from: string | Date) => new Date(new Date(from).getTime() + LINK_VALID_DAYS * 86_400_000).toISOString();
+/** At most one "client opened the link" log row per proposal per hour, so a link opened in a loop can't flood the log. */
+const VIEW_LOG_EVERY_MS = 3_600_000;
+
 /** A delivery marked "sending" for longer than this is assumed to have crashed and may be retried. */
 const SENDING_STALE_MS = 2 * 60_000;
 
@@ -54,6 +64,16 @@ function requireEditable(p: Proposal, step: string) {
   if (!EDITABLE.includes(p.status)) throw new AppError(422, step, `${p.ref} can't be changed in its current state.`, 'Reload the page.');
 }
 
+/**
+ * Only the salesperson who owns a proposal can change, send or withdraw it. A colleague who needs to step in
+ * (holiday, illness) uses "Take over", which is logged, rather than editing someone else's work silently.
+ */
+function requireOwner(ctx: Ctx, p: Proposal, step: string) {
+  if (p.owner_id !== ctx.user.id) {
+    throw new AppError(403, step, `${p.ref} belongs to another salesperson.`, 'Use "Take over" on the proposal if you need to work on it; the log records the handover.');
+  }
+}
+
 /** Editing content after submission or approval: back to draft, approval voided. */
 function reopenPatch(p: Proposal): Partial<Proposal> {
   if (p.status === 'draft' || p.status === 'changes_requested') return {};
@@ -65,12 +85,17 @@ function reopenNote(p: Proposal): string {
   return '';
 }
 
-async function enforceRateLimit(userId: string) {
-  const since = new Date(Date.now() - 3600_000).toISOString();
-  const { count, error } = await db().from('generations').select('id', { count: 'exact', head: true }).eq('user_id', userId).gte('created_at', since).neq('kind', 'trial');
+/**
+ * Take one place in the person's hourly Claude allowance before calling Claude. The count and the new place are
+ * one locked database step (reserve_claude_call), so requests arriving together can't all pass a count of 19.
+ * One place per action (a full draft or one section), whatever retries happen inside the call.
+ */
+async function enforceRateLimit(ctx: Ctx, proposalId: string, kind: 'full' | 'section') {
+  const { data, error } = await withRetry(() => db().rpc('reserve_claude_call', { p_user: ctx.user.id, p_limit: CLAUDE_CALLS_PER_HOUR, p_proposal: proposalId, p_kind: kind }));
   if (error) throw dbError('generate', error);
-  if ((count ?? 0) >= CLAUDE_CALLS_PER_HOUR) {
-    throw new AppError(429, 'generate', `You have used ${CLAUDE_CALLS_PER_HOUR} Claude drafts in the last hour.`, 'Wait a while, or edit the sections by hand. The limit protects the shared API budget.');
+  const row = (data as { allowed: boolean; used: number }[] | null)?.[0];
+  if (!row?.allowed) {
+    throw new AppError(429, kind === 'full' ? 'generate' : 'regenerate', `You have used ${CLAUDE_CALLS_PER_HOUR} Claude drafts in the last hour.`, 'Wait a while, or edit the sections by hand. The limit protects the shared API budget.');
   }
 }
 
@@ -95,8 +120,6 @@ function recordCall(ctx: Ctx, proposalId: string, kind: 'full' | 'section', sect
   };
 }
 
-/** Case-insensitive exact match: escape the characters ilike treats as wildcards (an email can contain "_"). */
-const likeExact = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const docsOf = (p: Proposal) => (p.supporting ?? []).map((d) => ({ name: d.name, text: d.text }));
 const ctxOf = (p: Proposal, intake: Intake = p.intake) => ({
   intake,
@@ -115,25 +138,6 @@ export async function createProposal(ctx: Ctx) {
   }
   const requestId = typeof ctx.body.requestId === 'string' && /^[0-9a-f-]{36}$/i.test(ctx.body.requestId) ? ctx.body.requestId : null;
 
-  // Same client twice: an unsent proposal for this client email and company already exists.
-  // Not a hard block (a second proposal can be legitimate), so the salesperson can choose "Create anyway".
-  if (ctx.body.allowDuplicate !== true) {
-    const { data: open, error: oErr } = await db()
-      .from('proposals')
-      .select('id, ref, status, request_id')
-      .neq('status', 'sent')
-      .ilike('intake->>client_email', likeExact(intake.client_email))
-      .ilike('intake->>company_name', likeExact(intake.company_name))
-      .order('created_at', { ascending: false })
-      .limit(1);
-    if (oErr) throw dbError('create', oErr);
-    const existing = open?.[0];
-    if (existing && existing.request_id !== requestId) {
-      throw new AppError(409, 'duplicate', `${existing.ref} is already open for ${intake.company_name} (${intake.client_email}).`,
-        `Open ${existing.ref} to carry on with it, or choose "Create anyway" if this is a separate proposal.`, { existing: { id: existing.id, ref: existing.ref, status: existing.status } });
-    }
-  }
-
   const files = Array.isArray(ctx.body.files) ? (ctx.body.files as UploadedFile[]) : [];
   const docs = await buildSupporting(String(ctx.body.notes ?? ''), files);
   const cut = docs.filter((d) => d.truncated).map((d) => d.name);
@@ -149,9 +153,16 @@ export async function createProposal(ctx: Ctx) {
       detail: { gaps, warnings, truncated: cut, allowed_duplicate: ctx.body.allowDuplicate === true },
     },
     p_request_id: requestId,
+    // Same client twice is not always wrong (a second, separate proposal), so "Create anyway" can override it.
+    p_allow_duplicate: ctx.body.allowDuplicate === true,
   }));
   if (error) throw dbError('create', error);
-  const row = (data as { id: string; ref: string; version: number; duplicate: boolean }[])[0];
+  const row = (data as { id: string; ref: string; version: number; status: string; duplicate: boolean; conflict: boolean }[])[0];
+  // The database refused a second open proposal for this client (also when two tabs pressed Create together).
+  if (row.conflict) {
+    throw new AppError(409, 'duplicate', `${row.ref} is already open for ${intake.company_name} (${intake.client_email}).`,
+      `Open ${row.ref} to carry on with it, or choose "Create anyway" if this is a separate proposal.`, { existing: { id: row.id, ref: row.ref, status: row.status } });
+  }
   // duplicate: this exact submission was already saved (double-click or retry), so the first proposal is returned.
   return { id: row.id, ref: row.ref, version: row.version, gaps, warnings, truncated: cut, alreadyCreated: row.duplicate };
 }
@@ -162,6 +173,7 @@ export async function generateDraft(ctx: Ctx, id: string, version: number) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'generate');
   requireEditable(p, 'generate');
   const { gaps } = validateIntake(p.intake as unknown as Record<string, unknown>);
   const hash = generationHash(p.intake, joinSupporting(docsOf(p)), MODEL, EFFORT, PROMPT_VERSION);
@@ -172,7 +184,9 @@ export async function generateDraft(ctx: Ctx, id: string, version: number) {
     return { reused: true, version: p.version };
   }
 
-  await enforceRateLimit(ctx.user.id);
+  // Checked before anything is spent: a draft from an out-of-date page could not be saved anyway.
+  if (p.version !== version) throw conflict('generate');
+  await enforceRateLimit(ctx, id, 'full');
   fault(ctx, 'generate', 'Injected Claude failure (test).');
   const result = await callClaude({
     schema: FullDraftSchema,
@@ -210,6 +224,7 @@ export async function regenerateSection(ctx: Ctx, id: string, version: number, k
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'regenerate');
   requireEditable(p, 'regenerate');
   const current = sections.find((s) => s.key === key);
   if (!current) throw new AppError(422, 'regenerate', 'This proposal has no draft yet.', 'Generate the full draft first.');
@@ -226,7 +241,8 @@ export async function regenerateSection(ctx: Ctx, id: string, version: number, k
     row = { key, position: current.position, body, origin: 'copied', sources_used: [], flags: flagsFor(key, body, 'copied', [], c) };
     detail = { copied_from_intake: true };
   } else {
-    await enforceRateLimit(ctx.user.id);
+    if (p.version !== version) throw conflict('regenerate');
+    await enforceRateLimit(ctx, id, 'section');
     fault(ctx, 'regenerate', 'Injected Claude failure (test).');
     const k = key as ClaudeSectionKey;
     const others = sections.filter((s) => s.key !== key).map((s) => `## ${SECTION_TITLES[s.key]}\n${s.body}`).join('\n\n');
@@ -262,6 +278,7 @@ export async function editSection(ctx: Ctx, id: string, version: number, key: Se
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'edit');
   requireEditable(p, 'edit');
   const current = sections.find((s) => s.key === key);
   if (!current) throw new AppError(422, 'edit', 'This proposal has no draft yet.', 'Generate the full draft first.');
@@ -292,6 +309,7 @@ export async function confirmFigure(ctx: Ctx, id: string, version: number, key: 
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'confirm');
   requireEditable(p, 'confirm');
   const s = sections.find((x) => x.key === key);
   const flag = s?.flags.find((f) => f.kind === 'figure' && f.token === token);
@@ -309,6 +327,7 @@ export async function updateIntake(ctx: Ctx, id: string, version: number) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'intake');
   requireEditable(p, 'intake');
   const merged = { ...p.intake, ...((ctx.body.intake ?? {}) as Record<string, unknown>) };
   const { intake, errors, gaps } = validateIntake(merged);
@@ -353,6 +372,7 @@ export async function changeSupporting(ctx: Ctx, id: string, version: number, ch
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'supporting');
   requireEditable(p, 'supporting');
   if (p.version !== version) throw conflict('supporting');
 
@@ -411,6 +431,7 @@ export async function submit(ctx: Ctx, id: string, version: number) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'submit');
   if (p.status !== 'draft' && p.status !== 'changes_requested') throw new AppError(422, 'submit', `${p.ref} is not a draft.`, 'Reload the page.');
   const b = blockers(p.intake, sections);
   if (b.length) throw new AppError(422, 'submit', `${p.ref} can't go for approval yet.`, b.join(' '), { blockers: b });
@@ -515,6 +536,7 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   requireSales(ctx);
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
+  requireOwner(ctx, p, 'send');
   if (p.status === 'sent') return { version: p.version, alreadySent: true };
   // The page must show what is being sent. Checked before anything leaves, never after.
   if (p.version !== version) throw conflict('send');
@@ -531,7 +553,8 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   }
 
   const link = `${appUrl.replace(/\/$/, '')}/p/${delivery.token}`;
-  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined);
+  // The date comes from when this delivery was first claimed, so a retry builds the identical email.
+  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined, linkValidUntil(delivery.createdAt));
   const { data: owner } = await db().from('profiles').select('email').eq('user_id', p.owner_id).maybeSingle();
   const idempotencyKey = deliveryKey(p.id, hash, delivery.sendKey);
   let providerId: string;
@@ -566,17 +589,17 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   return { version: newVersion as number, alreadySent: false };
 }
 
-async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; attempt: number; sendKey: number; token: string; alreadySent: boolean }> {
+async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; attempt: number; sendKey: number; token: string; createdAt: string; alreadySent: boolean }> {
   const fresh = randomBytes(24).toString('base64url');
   const { data: inserted, error } = await db().from('deliveries')
     .insert({ proposal_id: p.id, approved_hash: hash, to_email: p.intake.client_email, status: 'sending', link_token: fresh, send_key: 1 })
-    .select('id').maybeSingle();
-  if (inserted) return { id: inserted.id, attempt: 1, sendKey: 1, token: fresh, alreadySent: false };
+    .select('id, created_at').maybeSingle();
+  if (inserted) return { id: inserted.id, attempt: 1, sendKey: 1, token: fresh, createdAt: inserted.created_at, alreadySent: false };
   if (error && error.code !== '23505') throw dbError('send', error);
 
-  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, send_key, link_token, updated_at').eq('proposal_id', p.id).eq('approved_hash', hash).single();
+  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, send_key, link_token, created_at, updated_at').eq('proposal_id', p.id).eq('approved_hash', hash).single();
   if (rErr || !existing) throw dbError('send', rErr);
-  if (existing.status === 'sent') return { id: existing.id, attempt: existing.attempts, sendKey: existing.send_key, token: '', alreadySent: true };
+  if (existing.status === 'sent') return { id: existing.id, attempt: existing.attempts, sendKey: existing.send_key, token: '', createdAt: existing.created_at, alreadySent: true };
   if (existing.status === 'sending' && Date.now() - new Date(existing.updated_at).getTime() < SENDING_STALE_MS) {
     throw new AppError(409, 'send', 'This proposal is being sent right now.', 'Wait a moment and reload.');
   }
@@ -591,13 +614,29 @@ async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; a
     .eq('id', existing.id).eq('attempts', existing.attempts).select('id').maybeSingle();
   if (uErr) throw dbError('send', uErr);
   if (!claimed) throw new AppError(409, 'send', 'Someone else is sending this proposal right now.', 'Wait a moment and reload.');
-  return { id: existing.id, attempt: next, sendKey, token, alreadySent: false };
+  return { id: existing.id, attempt: next, sendKey, token, createdAt: existing.created_at, alreadySent: false };
+}
+
+/** A colleague takes over a proposal (owner away). The content and any approval are unchanged; the log says who from. */
+export async function takeOver(ctx: Ctx, id: string, version: number) {
+  requireSales(ctx);
+  ctx.proposalId = id;
+  const { p } = await loadProposal(id);
+  if (p.owner_id === ctx.user.id) return { version: p.version, unchanged: true };
+  const { data: from } = await db().from('profiles').select('full_name').eq('user_id', p.owner_id).maybeSingle();
+  const newVersion = await saveProposal(id, version, { owner_id: ctx.user.id }, [], {
+    actor_id: ctx.user.id, step: 'take_over', outcome: 'ok',
+    message: `${ctx.user.full_name} took over ${p.ref} from ${from?.full_name ?? 'the previous owner'}. Client replies now go to ${ctx.user.full_name}.`,
+    detail: { from: p.owner_id, to: ctx.user.id },
+  }, 'take_over');
+  return { version: newVersion };
 }
 
 export async function revokeLink(ctx: Ctx, id: string, version: number) {
   requireSales(ctx);
   ctx.proposalId = id;
   const { p } = await loadProposal(id);
+  requireOwner(ctx, p, 'revoke_link');
   if (p.status !== 'sent' || p.client_link_revoked) throw new AppError(422, 'revoke_link', 'There is no active client link.', '');
   const newVersion = await saveProposal(id, version, { client_link_revoked: true }, [], {
     actor_id: ctx.user.id, step: 'revoke_link', outcome: 'ok', message: `${ctx.user.full_name} withdrew the client link. The client now sees a "withdrawn" notice.`,
@@ -617,6 +656,10 @@ export async function clientView(token: string) {
   if (prop.client_link_revoked) {
     throw new AppError(410, 'client_view', 'This proposal link has been withdrawn.', `Please contact ${prop.intake.salesperson_name} at Koya Talent for the latest version.`);
   }
+  const validUntil = prop.sent_at ? linkValidUntil(prop.sent_at) : null;
+  if (validUntil && Date.now() > new Date(validUntil).getTime()) {
+    throw new AppError(410, 'client_view', `This proposal expired on ${clientDate(validUntil)}.`, `Prices and availability may have changed. Please contact ${prop.intake.salesperson_name} at Koya Talent for an up-to-date proposal.`);
+  }
   const { sections } = await loadProposal(prop.id);
   // Integrity: the client only ever sees exactly the approved text.
   if (prop.status !== 'sent' || contentHash(prop.intake, sections) !== prop.approved_hash) {
@@ -628,7 +671,9 @@ export async function clientView(token: string) {
     const { data } = await db().storage.from('proposals').createSignedUrl(prop.pdf_path, 600, { download: `${prop.ref} ${prop.intake.company_name}.pdf` });
     pdfUrl = data?.signedUrl ?? null;
   }
-  await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'ok', message: 'The client opened the proposal link.' });
+  const { data: recent } = await db().from('events').select('id').eq('proposal_id', prop.id).eq('step', 'client_view').eq('outcome', 'ok')
+    .gte('created_at', new Date(Date.now() - VIEW_LOG_EVERY_MS).toISOString()).limit(1);
+  if (!recent?.length) await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'ok', message: 'The client opened the proposal link.' });
   const i = prop.intake;
   return {
     ref: prop.ref,
@@ -637,6 +682,7 @@ export async function clientView(token: string) {
     salesperson_name: i.salesperson_name,
     date_of_call: i.date_of_call,
     issued: prop.sent_at,
+    valid_until: validUntil,
     sections: sections.map((s) => ({ key: s.key, title: SECTION_TITLES[s.key], body: s.body })),
     pdfUrl,
   };

@@ -31,8 +31,8 @@ vi.mock('../lib/db', async (orig) => {
     function run() {
       if (op === 'insert') {
         if (state.delivery) return { data: null, error: { code: '23505' } };
-        state.delivery = { id: 1, attempts: 1, updated_at: new Date(0).toISOString(), ...payload };
-        return { data: { id: 1 }, error: null };
+        state.delivery = { id: 1, attempts: 1, created_at: '2026-12-30T09:00:00.000Z', updated_at: new Date(0).toISOString(), ...payload };
+        return { data: { id: 1, created_at: state.delivery.created_at }, error: null };
       }
       if (op === 'update') {
         if (filters.attempts !== undefined && filters.attempts !== state.delivery!.attempts) return { data: null, error: null };
@@ -128,6 +128,8 @@ describe('send: an unknown outcome is retried with the identical email and key',
     const [a, b] = state.emails;
     expect(b.idempotencyKey).toBe(a.idempotencyKey);
     expect(linkOf(b.html)).toBe(linkOf(a.html));
+    expect(b.html).toBe(a.html); // byte-identical, including the "valid until" date, or the email service would refuse the repeat
+    expect(a.html).toMatch(/valid until 30 March 2027/);
     expect(state.proposal!.status).toBe('sent');
   });
   it('a definite refusal moves to a new key (nothing was sent, so nothing can be duplicated)', async () => {

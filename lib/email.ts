@@ -13,7 +13,10 @@ const C = { ground: '#fbfaf7', ink: '#141414', ink2: '#34312d', stone: '#66615a'
 const SANS = "'Hanken Grotesk','Helvetica Neue',Helvetica,Arial,sans-serif";
 const SERIF = "Newsreader,Georgia,'Times New Roman',serif";
 
-export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string) {
+/** "31 March 2027", as shown to clients. */
+export const clientDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string, validUntil?: string) {
   const subject = `Proposal for ${intake.company_name} (${ref})`;
   const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
   const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
@@ -29,7 +32,7 @@ Proposal ${ref}
 Estimated price: ${price}
 Timeline: ${time}
 
-You can view the proposal here: ${link}
+You can view the proposal here: ${link}${validUntil ? `\nThe link is valid until ${clientDate(validUntil)}.` : ''}
 
 This document outlines the project scope, timeline, pricing details, and recommended approach.
 
@@ -88,7 +91,7 @@ Koya Talent`;
   <p style="margin:0;font-family:${SERIF};font-size:17px;line-height:1.5;color:${C.stone}">Koya Talent</p>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:36px;border-top:1px solid ${C.rule}"><tr>
-    <td style="padding:16px 0 0;font-family:${SANS};font-size:12px;line-height:1.55;color:${C.stone}">Reply to this email to reach ${esc(intake.salesperson_name)}.<br>If the button does not work, copy this link: <span style="word-break:break-all;color:${C.ink}">${esc(link)}</span></td>
+    <td style="padding:16px 0 0;font-family:${SANS};font-size:12px;line-height:1.55;color:${C.stone}">Reply to this email to reach ${esc(intake.salesperson_name)}.<br>If the button does not work, copy this link: <span style="word-break:break-all;color:${C.ink}">${esc(link)}</span>${validUntil ? `<br>The link is valid until ${esc(clientDate(validUntil))}.` : ''}</td>
   </tr></table>
 
 </td></tr></table>

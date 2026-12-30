@@ -73,7 +73,8 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
   if (data === null) return <Note title="This proposal does not exist, or you can’t see it." />;
 
   const { p, sections, events } = data;
-  const isSales = me.role === 'sales';
+  // Only the owner can change a proposal; another salesperson sees it read-only, with "Take over".
+  const isSales = me.role === 'sales' && p.owner_id === me.user_id;
   const owner = people.get(p.owner_id);
   const approver = p.approved_by ? people.get(p.approved_by) : null;
   const block = blockers(p.intake, sections);
@@ -156,6 +157,7 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
             approveNow={approveNow}
             showFirst={showFirst}
             sections={sections}
+            ownerName={owner?.full_name ?? 'another salesperson'}
           />
         </aside>
 
@@ -284,16 +286,24 @@ function NextAction(props: {
   approveNow: () => Promise<void>;
   showFirst: () => void;
   sections: SectionData[];
+  ownerName: string;
 }) {
   const { p, me, hasDraft, blockers: block, busy, act } = props;
   const [confirmSend, setConfirmSend] = useState(false);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
-  const isSales = me.role === 'sales';
+  const isSales = me.role === 'sales' && p.owner_id === me.user_id;
   const base = { id: p.id, version: p.version };
   let body: ReactNode = null;
 
-  if (isSales && (p.status === 'draft' || p.status === 'changes_requested')) {
+  if (me.role === 'sales' && p.owner_id !== me.user_id) {
+    body = (
+      <>
+        <span className="why">{props.ownerName} owns this proposal. Taking it over moves it to you, and the log records the handover.</span>
+        <button className="btn" disabled={!!busy} onClick={() => act('take_over', '/api/transition', { ...base, action: 'take_over' })}>Take over</button>
+      </>
+    );
+  } else if (isSales && (p.status === 'draft' || p.status === 'changes_requested')) {
     body = !hasDraft ? (
       <button className="btn primary" disabled={!!busy} onClick={() => act('generate', '/api/generate', base)}>
         {busy === 'generate' ? 'Drafting…' : <>Draft with Claude <Arrow /></>}

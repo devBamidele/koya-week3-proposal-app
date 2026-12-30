@@ -1,7 +1,7 @@
-// POST /api/transition  { id, version, action: 'submit' | 'approve' | 'request_changes' | 'revoke_link', note?, seenHash? }
+// POST /api/transition  { id, version, action: 'submit' | 'approve' | 'request_changes' | 'revoke_link' | 'take_over', note?, seenHash? }
 import { AppError } from '../lib/errors.js';
 import { handler, int, str } from '../lib/http.js';
-import { approve, requestChanges, revokeLink, submit } from '../lib/workflow.js';
+import { approve, requestChanges, revokeLink, submit, takeOver } from '../lib/workflow.js';
 
 export default handler(['POST'], (ctx) => {
   const id = str(ctx.body, 'id', 64);
@@ -15,6 +15,8 @@ export default handler(['POST'], (ctx) => {
       return requestChanges(ctx, id, version, str(ctx.body, 'note', 1000));
     case 'revoke_link':
       return revokeLink(ctx, id, version);
+    case 'take_over':
+      return takeOver(ctx, id, version);
     default:
       throw new AppError(400, 'input', 'Unknown action.', 'Reload the page.');
   }
