@@ -157,6 +157,16 @@ export function carryConfirmations(next: Flag[], previous: Flag[]): Flag[] {
   return next.map((f) => (f.kind === 'figure' && f.token && confirmed.has(f.token) ? { ...f, confirmed: true } : f));
 }
 
+/**
+ * After the intake or the supporting material changes: keep a confirmation only where the figure's basis is
+ * unchanged (same figure, same finding). "Confirmed: it comes from the notes" must not survive the notes being
+ * removed, and a confirmation given against the old price must not survive a new price.
+ */
+export function carrySameBasis(next: Flag[], previous: Flag[]): Flag[] {
+  const confirmed = new Set(previous.filter((f) => f.kind === 'figure' && f.confirmed).map((f) => `${f.token}\u0000${f.text}`));
+  return next.map((f) => (f.kind === 'figure' && confirmed.has(`${f.token}\u0000${f.text}`) ? { ...f, confirmed: true } : f));
+}
+
 export function isBlocking(f: Flag): boolean {
   return f.blocking && !f.confirmed;
 }

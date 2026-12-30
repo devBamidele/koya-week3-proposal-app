@@ -23,7 +23,7 @@ import {
   renderSolution,
   type SectionRow,
 } from './assemble.js';
-import { isBlocking } from './checks.js';
+import { carrySameBasis, isBlocking } from './checks.js';
 import { blockers } from './blockers.js';
 import { callClaude, EFFORT, MODEL, type CallLog } from './claude.js';
 import { db, dbError, loadProposal, logEvent, saveProposal, withRetry, type Proposal, type StoredDoc, type StoredSection } from './db.js';
@@ -33,7 +33,7 @@ import { fault, faultOn, type Ctx } from './http.js';
 import { validateIntake } from './intake.js';
 import { renderPdf } from './pdf.js';
 import { fullUserMessage, FullDraftSchema, PROMPT_VERSION, SECTION_SCHEMAS, sectionUserMessage } from './prompt.js';
-import { buildSupporting, joinSupporting, type UploadedFile } from './supporting.js';
+import { addDocument, buildSupporting, joinSupporting, removeDocument, type UploadedFile } from './supporting.js';
 import { INTAKE_LABELS, SECTION_TITLES, type ClaudeSectionKey, type Intake, type SectionKey, type Status } from './types.js';
 
 /** Claude calls per person per rolling hour. A busy salesperson drafts a handful of proposals a day; 20 leaves room for regenerations and stops a runaway loop or a stolen login from draining the API budget. */
@@ -319,12 +319,15 @@ export async function updateIntake(ctx: Ctx, id: string, version: number) {
   // Copied sections follow the intake at once; Claude's sections are re-checked against the new figures
   // and marked so the salesperson can decide whether to regenerate them.
   const c = ctxOf(p, intake);
+  const commitmentChanged = changed.includes('estimated_pricing') || changed.includes('proposed_timeline');
   const rows: (SectionRow & { replaced_by: 'intake_change' })[] = sections.map((s) => {
     if (s.key === 'timeline' || s.key === 'pricing') {
       const body = s.key === 'timeline' ? copiedTimeline(intake, gaps) : copiedPricing(intake, gaps);
       return { ...s, body, origin: 'copied', flags: flagsFor(s.key, body, 'copied', [], c), replaced_by: 'intake_change' };
     }
-    const flags = flagsFor(s.key, s.body, s.origin, s.sources_used, c, s.flags).concat(
+    // A new price or timeline means every figure must be looked at again: confirmations given before it are dropped.
+    const keep = commitmentChanged ? [] : s.flags;
+    const flags = carrySameBasis(flagsFor(s.key, s.body, s.origin, s.sources_used, c), keep).concat(
       s.flags.filter((f) => f.kind === 'note'),
       [{ kind: 'stale', blocking: false, text: `The intake changed (${changed.map((k) => INTAKE_LABELS[k]).join(', ')}) after this section was written. Regenerate it if it is affected.` }],
     );
@@ -339,6 +342,67 @@ export async function updateIntake(ctx: Ctx, id: string, version: number) {
     'intake',
   );
   return { version: newVersion, gaps };
+}
+
+// Add or remove a supporting document (e.g. the client sends their org chart after the call) ----------
+// Same checks as at creation. No Claude call: every section is re-checked against the new material and
+// marked, and the salesperson decides what to regenerate. The draft's basis changed, so any approval or
+// review is voided, as for an intake change.
+
+export async function changeSupporting(ctx: Ctx, id: string, version: number, change: { action: 'add'; file: UploadedFile } | { action: 'remove'; name: string }) {
+  requireSales(ctx);
+  ctx.proposalId = id;
+  const { p, sections } = await loadProposal(id);
+  requireEditable(p, 'supporting');
+  if (p.version !== version) throw conflict('supporting');
+
+  const before = (p.supporting ?? []) as StoredDoc[];
+  let docs: StoredDoc[];
+  let what: string;
+  let removedName: string | null = null;
+  let detail: Record<string, unknown>;
+  if (change.action === 'add') {
+    const r = await addDocument(before, change.file);
+    docs = r.docs;
+    what = `added "${r.added.name}" (${r.added.words.toLocaleString()} words${r.added.truncated ? ', cut to fit the limit' : ''})`;
+    detail = { added: r.added.name, words: r.added.words, truncated: !!r.added.truncated };
+  } else {
+    const r = removeDocument(before, change.name);
+    docs = r.docs;
+    removedName = r.removed.name;
+    what = `removed "${r.removed.name}"`;
+    detail = { removed: r.removed.name };
+  }
+
+  // Re-check every section Claude wrote (or a person edited) against the new material. A figure that only a
+  // removed document backed is now "found nowhere" and blocks approval until it is fixed or confirmed.
+  const next = { ...p, supporting: docs };
+  const c = ctxOf(next);
+  const rows: (SectionRow & { replaced_by: 'intake_change' })[] = sections
+    .filter((s) => s.origin !== 'copied')
+    .map((s) => {
+      const drewOnRemoved = removedName !== null && s.sources_used.some((n) => n.toLowerCase() === removedName!.toLowerCase());
+      const flags = carrySameBasis(flagsFor(s.key, s.body, s.origin, s.sources_used, c), s.flags).concat(
+        s.flags.filter((f) => f.kind === 'note'),
+        [{ kind: 'stale', blocking: false, text: drewOnRemoved
+          ? `This section drew on "${removedName}", which was removed. Regenerate it, or check it still holds without that document.`
+          : `Supporting material changed (${what}) after this section was written. Regenerate it if it is affected.` }],
+      );
+      return { ...s, flags, replaced_by: 'intake_change' };
+    });
+
+  const voidNote = p.status === 'approved' || p.status === 'delivery_failed'
+    ? ' The approval is void because the material behind the draft changed; it needs approving again.'
+    : p.status === 'in_review' ? ' It was waiting for approval, so it is back in draft.' : '';
+  const newVersion = await saveProposal(
+    id,
+    version,
+    { ...reopenPatch(p), supporting: docs },
+    rows,
+    { actor_id: ctx.user.id, step: 'supporting', outcome: 'ok', message: `Supporting material: ${what}.${sections.length ? ' Sections re-checked.' : ''}${voidNote}`, detail },
+    'supporting',
+  );
+  return { version: newVersion, supporting: publicDocs(docs) };
 }
 
 // Submit, approve, request changes -----------------------------------------------------

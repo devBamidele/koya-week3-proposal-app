@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { blockers, openItemCount } from '../../lib/blockers';
 import { isBlocking } from '../../lib/checks';
 import { validateIntake } from '../../lib/intake';
+import { ACCEPT, fileProblem, MAX_FILES, readAsBase64 } from '../lib/files';
 import { INTAKE_LABELS, SECTION_TITLES, type Flag, type Intake, type SectionKey } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
 import { loadProposal, type EventRow, type Profile, type ProposalRow, type SectionData } from '../lib/data';
@@ -569,6 +570,16 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
   useEffect(() => setValues(p.intake), [p.intake]);
   const changed = (Object.keys(INTAKE_LABELS) as (keyof Intake)[]).filter((k) => values[k] !== p.intake[k]);
   const check = validateIntake(values as unknown as Record<string, unknown>);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [pickProblem, setPickProblem] = useState<string | null>(null);
+  const addFile = async (file: File | undefined) => {
+    if (!file) return;
+    const problem = fileProblem(file, p.supporting.filter((d) => d.kind !== 'pasted').length);
+    setPickProblem(problem);
+    if (problem) return;
+    const dataBase64 = await readAsBase64(file);
+    await act('supporting', '/api/intake', { id: p.id, version: p.version, supporting: { action: 'add', file: { name: file.name, dataBase64 } } });
+  };
   return (
     <details className="drawer" id="intake" open={gaps.length > 0 ? true : undefined}>
       <summary>
@@ -601,9 +612,27 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
                   <li key={d.name}>
                     <span>{d.name}</span>
                     <span className="small muted">{d.words.toLocaleString()} words{d.truncated ? ' · cut to fit the limit' : ''}</span>
+                    {editable && (removing === d.name ? (
+                      <>
+                        <button type="button" className="btn" onClick={async () => { await act('supporting', '/api/intake', { id: p.id, version: p.version, supporting: { action: 'remove', name: d.name } }); setRemoving(null); }}>Remove it</button>
+                        <button type="button" className="btn quiet" onClick={() => setRemoving(null)}>Keep</button>
+                      </>
+                    ) : (
+                      <button type="button" className="btn quiet" onClick={() => setRemoving(d.name)}>Remove</button>
+                    ))}
                   </li>
                 ))}
               </ul>
+            )}
+            {editable && (
+              <>
+                <label className="btn file-pick">
+                  Add a file
+                  <input type="file" className="visually-hidden" accept={ACCEPT} onChange={(e) => { addFile(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+                {pickProblem && <span className="err">{pickProblem}</span>}
+                <span className="hint">.txt, .md or text-based .pdf, 3 MB each, up to {MAX_FILES} files. No Claude call: written sections are re-checked against the new material and marked if they may need regenerating.{p.status === 'approved' || p.status === 'in_review' || p.status === 'delivery_failed' ? ' Changing the material takes the proposal back to draft.' : ''}</span>
+              </>
             )}
           </div>
           </div>

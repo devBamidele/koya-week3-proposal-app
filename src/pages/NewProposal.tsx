@@ -4,12 +4,10 @@ import { maxFor, validateIntake } from '../../lib/intake';
 import { INTAKE_LABELS, type Intake } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
 import type { Profile } from '../lib/data';
+import { MAX_FILE_BYTES, MAX_FILES, OK_TYPES, readAsBase64 } from '../lib/files';
 import { Failure } from '../ui/Chrome';
 import { Arrow } from '../ui/Icons';
 
-const MAX_FILES = 5;
-const MAX_FILE_BYTES = 3 * 1024 * 1024;
-const OK_TYPES = ['txt', 'md', 'pdf'];
 
 interface Picked {
   name: string;
@@ -26,15 +24,6 @@ const HINTS: Partial<Record<keyof Intake, string>> = {
   proposed_timeline: 'Copied into the proposal word for word.',
   estimated_pricing: 'Copied into the proposal word for word, including currency.',
 };
-
-function readAsBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(file);
-  });
-}
 
 export function NewProposal({ me }: { me: Profile }) {
   const navigate = useNavigate();

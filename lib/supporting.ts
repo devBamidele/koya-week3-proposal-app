@@ -116,3 +116,32 @@ export function capTotal(docs: ExtractedDoc[]): ExtractedDoc[] {
 export function joinSupporting(docs: { name: string; text: string }[]): string {
   return docs.map((d) => `### ${d.name}\n${d.text}`).join('\n\n');
 }
+
+// Changing the material on an existing proposal (added 30 Dec) ---------------------------------
+// The same checks as at creation, one file per request (so a request stays under Vercel's 4.5 MB limit).
+
+/** Add one file to what a proposal already has. The new file gets whatever is left of the shared text budget. */
+export async function addDocument(existing: ExtractedDoc[], file: UploadedFile): Promise<{ docs: ExtractedDoc[]; added: ExtractedDoc }> {
+  const files = existing.filter((d) => d.kind !== 'pasted').length;
+  if (files >= MAX_FILES) {
+    throw new AppError(400, 'supporting', `This proposal already has ${files} files; the limit is ${MAX_FILES}.`, 'Remove one first, or paste the key points into the notes.');
+  }
+  const doc = await extractFile(file);
+  const taken = new Set(existing.map((d) => d.name.toLowerCase()));
+  let name = doc.name;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${doc.name} (${i})`;
+  const used = existing.reduce((n, d) => n + d.text.length, 0);
+  const left = Math.max(0, MAX_TOTAL_CHARS - used);
+  if (left === 0) {
+    throw new AppError(400, 'supporting', `The supporting material is already at its limit (${MAX_TOTAL_CHARS.toLocaleString()} characters), so "${name}" would add nothing.`, 'Remove a document first.');
+  }
+  const added: ExtractedDoc = doc.text.length <= left ? { ...doc, name } : { ...doc, name, text: doc.text.slice(0, left), truncated: true };
+  return { docs: [...existing, added], added };
+}
+
+/** Remove one document by name. Documents cut earlier stay cut: their full text was never stored. */
+export function removeDocument(existing: ExtractedDoc[], name: string): { docs: ExtractedDoc[]; removed: ExtractedDoc } {
+  const removed = existing.find((d) => d.name === name);
+  if (!removed) throw new AppError(404, 'supporting', `"${name}" is not attached to this proposal.`, 'Reload the page.');
+  return { docs: existing.filter((d) => d !== removed), removed };
+}
