@@ -43,6 +43,30 @@ export function intakeText(intake: Intake): string {
 }
 
 /** Checks for one section. Copied sections can still contain a gap marker, but their figures are the intake's own. */
+/**
+ * Below this many real words a section is treated as empty. The shortest real section is a one-line next step
+ * ("Reply to this email to confirm, and we will book the kick-off" is 12 words), so 5 only catches empty output.
+ */
+export const MIN_SECTION_WORDS = 5;
+
+/** Claude's form allows empty text and empty lists; a section like that must never reach a client. */
+export function shapeProblem(body: string): string | null {
+  const lines = body.split('\n').map((l) => l.trim());
+  // A heading with nothing under it ("### Recommended approach" and then the next heading or the end).
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('### ')) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j] === '') j++;
+    if (j >= lines.length || lines[j].startsWith('### ')) return `"${lines[i].slice(4)}" has nothing under it. Regenerate the section or write it by hand.`;
+  }
+  // A list item with no text ("- :" from an empty deliverable).
+  if (lines.some((l) => /^-\s*:?\s*$/.test(l))) return 'A list item in this section is empty. Regenerate the section or write it by hand.';
+  if (/\[\[GAP:/.test(body)) return null; // a section that is only a gap marker is already blocked by the gap itself
+  const words = lines.filter((l) => !l.startsWith('### ')).join(' ').match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [];
+  if (words.length < MIN_SECTION_WORDS) return 'This section came back empty. Regenerate it or write it by hand.';
+  return null;
+}
+
 export function flagsFor(
   key: SectionKey,
   body: string,
@@ -53,6 +77,8 @@ export function flagsFor(
 ): Flag[] {
   const flags: Flag[] = [...gapFlags(body)];
   if (origin !== 'copied') {
+    const problem = shapeProblem(body);
+    if (problem) flags.push({ kind: 'gap', blocking: true, text: problem });
     flags.push(...checkFigures(body, intakeText(ctx.intake), ctx.supportingText));
     flags.push(...sourceFlags(sourcesUsed, ctx.docNames));
   }

@@ -6,7 +6,7 @@ import { AppError } from './errors.js';
 import type { SupportingDoc } from './types.js';
 
 export const MAX_FILES = 5;
-/** Vercel's request limit is 4.5 MB; base64 adds a third, so ~3 MB of files per request. */
+/** Vercel's request limit is 4.5 MB and base64 adds a third, so ~3 MB of files per request: per file, and in total on the New proposal form. */
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
 /**
  * Total text sent to Claude across all documents: ~40k characters is ~10k tokens, roughly 20 pages of notes.
@@ -83,6 +83,10 @@ export async function extractFile(f: UploadedFile): Promise<ExtractedDoc> {
 export async function buildSupporting(pasted: string, files: UploadedFile[]): Promise<ExtractedDoc[]> {
   if (files.length > MAX_FILES) {
     throw new AppError(400, 'supporting', `${files.length} files attached; the limit is ${MAX_FILES}.`, 'Keep the most relevant ones, or paste key points.');
+  }
+  const totalBytes = files.reduce((n, f) => n + Math.floor((String(f.dataBase64 ?? '').length * 3) / 4), 0);
+  if (totalBytes > MAX_FILE_BYTES) {
+    throw new AppError(413, 'supporting', `The files add up to ${(totalBytes / 1048576).toFixed(1)} MB; one upload can carry 3 MB.`, 'Create the proposal with fewer files, then add the rest from the intake drawer (Add a file).');
   }
   const docs: ExtractedDoc[] = [];
   const notes = pasted.replace(/\r\n?/g, '\n').trim();

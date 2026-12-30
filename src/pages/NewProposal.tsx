@@ -4,7 +4,7 @@ import { maxFor, validateIntake } from '../../lib/intake';
 import { INTAKE_LABELS, type Intake } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
 import type { Profile } from '../lib/data';
-import { MAX_FILE_BYTES, MAX_FILES, OK_TYPES, readAsBase64 } from '../lib/files';
+import { MAX_FILE_BYTES, MAX_FILES, MAX_FORM_BYTES, OK_TYPES, readAsBase64 } from '../lib/files';
 import { Failure } from '../ui/Chrome';
 import { Arrow } from '../ui/Icons';
 
@@ -56,6 +56,9 @@ export function NewProposal({ me }: { me: Profile }) {
         next.push({ name: file.name, size: file.size, problem: ext === 'docx' || ext === 'doc' ? 'Word files can’t be read. Save as PDF or paste the text.' : 'Use .txt, .md or .pdf.' });
       } else if (file.size > MAX_FILE_BYTES) {
         next.push({ name: file.name, size: file.size, problem: 'Over 3 MB. Paste the relevant part instead.' });
+      } else if (next.filter((f) => !f.problem).reduce((n, f) => n + f.size, 0) + file.size > MAX_FORM_BYTES) {
+        // One request can carry about 4.5 MB, and files grow by a third when sent; 3 MB of files in total is the safe limit.
+        next.push({ name: file.name, size: file.size, problem: 'The files together would be over 3 MB, more than one upload can carry. Create the proposal first, then add this file from the intake drawer (Add a file).' });
       } else {
         next.push({ name: file.name, size: file.size, dataBase64: await readAsBase64(file) });
       }
@@ -155,7 +158,7 @@ export function NewProposal({ me }: { me: Profile }) {
             <span className="hint">Claude treats this as reference only. Prices and timelines in it are flagged, not copied.</span>
           </label>
           <div className="field wide">
-            <span className="label">Files (.txt, .md, text-based .pdf · up to {MAX_FILES}, 3 MB each)</span>
+            <span className="label">Files (.txt, .md, text-based .pdf · up to {MAX_FILES}, 3 MB in total)</span>
             <input type="file" multiple accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
             {files.length > 0 && (
               <ul className="files">

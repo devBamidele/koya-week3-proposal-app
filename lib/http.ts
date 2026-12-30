@@ -1,7 +1,7 @@
 // Wrapper for every /api function: method check, sign-in check, and one place that turns any
 // failure into { error: { message, action, step } } plus a log row on the proposal it affected.
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { db, logEvent } from './db.js';
+import { db, isTransient, logEvent } from './db.js';
 import { AppError } from './errors.js';
 import type { Role } from './types.js';
 
@@ -25,13 +25,32 @@ export async function requireUser(req: VercelRequest): Promise<User> {
   const auth = req.headers.authorization ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   if (!token) throw new AppError(401, 'auth', 'You are not signed in.', 'Sign in again.');
-  const { data, error } = await db().auth.getUser(token);
+  let data: Awaited<ReturnType<ReturnType<typeof db>['auth']['getUser']>>['data'];
+  let error: unknown;
+  try {
+    ({ data, error } = await db().auth.getUser(token));
+  } catch (err) {
+    throw signInUnreachable(err);
+  }
+  // Supabase down or unreachable is not an expired sign-in: signing in again would fail too.
+  if (error && isAuthOutage(error)) throw signInUnreachable(error);
   if (error || !data.user) throw new AppError(401, 'auth', 'Your sign-in has expired.', 'Sign in again.');
   const { data: profile, error: pErr } = await db().from('profiles').select('user_id, role, full_name, email').eq('user_id', data.user.id).maybeSingle();
   if (pErr) throw new AppError(500, 'auth', 'Could not check your account.', 'Try again in a moment.');
   // A login with no profile row is not on the team: the second lock, as in Week 2.
   if (!profile) throw new AppError(403, 'auth', 'This account is not on the proposals team.', 'Ask the admin to add you.');
   return { id: profile.user_id, role: profile.role, full_name: profile.full_name, email: profile.email };
+}
+
+/** A sign-in check that failed because the service could not be reached (network, 5xx), not because the token is bad. */
+export function isAuthOutage(err: unknown): boolean {
+  const e = err as { name?: string; status?: number; message?: string } | null;
+  return e?.name === 'AuthRetryableFetchError' || (e?.status ?? 0) >= 500 || isTransient(err);
+}
+
+function signInUnreachable(err: unknown): AppError {
+  console.error('[auth-unreachable]', String((err as Error)?.message ?? err).slice(0, 200));
+  return new AppError(503, 'auth', 'The sign-in service could not be reached.', 'Nothing was changed. Try again in a minute; you do not need to sign in again.');
 }
 
 /** Test-only fault injection: honoured only when ALLOW_FAULTS=1 is set on the server. */

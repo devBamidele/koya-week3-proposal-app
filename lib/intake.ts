@@ -23,9 +23,12 @@ export const FIELD_MAX = 4000;
 /** Price and timeline are printed in full at the top of the PDF, so they must stay short. 600 characters is about 90 words. */
 export const COMMITMENT_MAX = 600;
 export const maxFor = (key: keyof Intake): number => (key === 'estimated_pricing' || key === 'proposed_timeline' ? COMMITMENT_MAX : FIELD_MAX);
-/** "Too short to be real": below this a long-text field is treated as a gap, e.g. "tbd", "n/a", "?". */
-export const MIN_MEANINGFUL_CHARS = 4;
-const PLACEHOLDERS = /^(tbd|tbc|n\/?a|none|na|-+|\?+|todo|unknown|to be confirmed|to be decided)\.?$/i;
+/**
+ * Fewer letters or digits than this and a field is treated as a gap ("?", "-", "x"). Two, not four: real answers
+ * are often two or three letters ("AI", "UX", "SEO", "CRM"), and filler words are caught by the list below instead.
+ */
+export const MIN_MEANINGFUL_CHARS = 2;
+const PLACEHOLDERS = /^(tbd|tbc|n\/?a|none|nil|na|-+|\?+|\.+|x+|todo|unknown|to be confirmed|to be decided|not sure|same as above)\.?$/i;
 
 export interface IntakeResult {
   intake: Intake;
@@ -49,7 +52,8 @@ export function normalise(raw: Record<string, unknown>): Intake {
 
 export function isBlankish(value: string): boolean {
   const v = value.trim();
-  return v.length < MIN_MEANINGFUL_CHARS && !/\d/.test(v) ? true : PLACEHOLDERS.test(v);
+  const meaningful = (v.match(/[\p{L}\p{N}]/gu) ?? []).length;
+  return (meaningful < MIN_MEANINGFUL_CHARS && !/\d/.test(v)) || PLACEHOLDERS.test(v); // a lone number ("8") is real
 }
 
 /** today is passed in so tests are deterministic. */

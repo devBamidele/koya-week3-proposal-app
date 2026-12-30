@@ -1,6 +1,8 @@
 // Reading a picked file for upload, shared by the new-proposal form and the intake drawer.
 export const MAX_FILES = 5;
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
+/** All files sent with the New proposal form together. Vercel refuses a request over ~4.5 MB and base64 adds a third. */
+export const MAX_FORM_BYTES = 3 * 1024 * 1024;
 export const OK_TYPES = ['txt', 'md', 'pdf'];
 export const ACCEPT = '.txt,.md,.pdf,text/plain,text/markdown,application/pdf';
 

@@ -699,8 +699,12 @@ export async function sweep(ctx: Ctx) {
     }
   }
 
-  const outcome = summary.errors.length ? 'failed' : 'ok';
+  // 'failed': the check itself hit errors. 'blocked': it worked, but found something only a person can finish
+  // (an interrupted send, a PDF that still won't build). Either one turns the health check red, so the outside
+  // watcher emails the owner instead of the problem waiting until someone opens the proposal.
+  const needsPerson = summary.stuckSends + summary.pdfsFailed > 0;
+  const outcome = summary.errors.length ? 'failed' : needsPerson ? 'blocked' : 'ok';
   const message = `Daily check: ${summary.stuckSends} interrupted send${summary.stuckSends === 1 ? '' : 's'} marked, ${summary.pdfsRebuilt} missing PDF${summary.pdfsRebuilt === 1 ? '' : 's'} built${summary.pdfsFailed ? `, ${summary.pdfsFailed} PDF${summary.pdfsFailed === 1 ? '' : 's'} still failing` : ''}.`;
-  await logEvent({ proposal_id: null, actor_id: null, step: 'sweep', outcome, message, action: summary.errors.length ? 'See the detail; the next daily run will try again.' : null, detail: { ...summary, ms: Date.now() - started } });
+  await logEvent({ proposal_id: null, actor_id: null, step: 'sweep', outcome, message, action: summary.errors.length ? 'See the detail; the next daily run will try again.' : needsPerson ? 'Open the proposals marked "Send failed" or missing a PDF in the in-tray and finish them.' : null, detail: { ...summary, ms: Date.now() - started } });
   return { ok: outcome === 'ok', ...summary };
 }
