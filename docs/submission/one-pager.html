@@ -33,7 +33,7 @@
 <h2>Success criteria</h2>
 <ul>
   <li>A first draft in under 20 s (measured median: 8 s).</li>
-  <li>Claude never writes the price or timeline; any figure not in the inputs blocks approval.</li>
+  <li>Claude never writes the price or timeline; any number not in the form or notes blocks approval.</li>
   <li>Sent only after a second person approves the exact text, and never twice.</li>
   <li>Every failure is logged with a next step; an outside check emails an alert.</li>
 </ul>
@@ -42,7 +42,7 @@
 <h2>How it works</h2>
 <ol>
   <li><strong>Intake:</strong> blank fields become gaps; scans and duplicates are refused.</li>
-  <li><strong>Draft:</strong> Claude Sonnet 5.6 writes; code copies price and timeline and checks every figure.</li>
+  <li><strong>Draft:</strong> Claude Sonnet 5.6 writes; the app copies price and timeline and checks every number.</li>
   <li><strong>Approve:</strong> a second person approves; any later change cancels it.</li>
   <li><strong>Send:</strong> one email. A change after sending becomes a new version.</li>
   <li><strong>Watch:</strong> a daily check repairs stuck work; health alerts by email.</li>
@@ -51,7 +51,7 @@
 </div>
 <h2>How to use it</h2>
 <p>Sam (sales): New proposal → Draft with Claude → clear open items → Send for approval. Jo (approver): read the PDF → Approve. Sam: Send to client. Pop-ups tell whoever acts next. <strong>Reviewers:</strong> use two windows, and your own address as the client email; it arrives from <code>proposals@pikkolo.co</code>.</p>
-<p><strong>Key terms:</strong> a <em>gap</em> is a missing detail that blocks approval. The <em>number check</em> means every number Claude writes must appear in the inputs. The <em>approval fingerprint</em> is a code for the approved text and recipient; any change cancels the approval.</p>
+<p><strong>Key terms:</strong> a <em>gap</em> is a missing detail that blocks approval. The <em>number check</em> means every number Claude writes must appear in the form or notes. The <em>approval fingerprint</em> is a stamp of the approved text and recipient; any change cancels the approval.</p>
 <h2>Thresholds and why</h2>
 <table class="t-thr">
 <thead><tr><th>Threshold</th><th>Value</th><th>Why</th></tr></thead>
