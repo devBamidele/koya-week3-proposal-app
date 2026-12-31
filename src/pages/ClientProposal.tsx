@@ -17,6 +17,9 @@ interface ClientDoc {
   pdfUrl: string | null;
   preview?: boolean;
   status?: string;
+  revision?: number;
+  /** Set when this is a revised version: which version, and when the one it replaces was sent. */
+  update?: { revision: number; replaces: string | null } | null;
 }
 
 /** What the client sees: only the approved text, as a finished document. No sign-in; the link's token is the key. */
@@ -65,7 +68,9 @@ export function ClientProposal({ preview = false }: { preview?: boolean }) {
         <div className="preview-bar" role="note">
           <span>
             <strong>Preview.</strong> This is the page the client’s link opens.
-            {doc.status !== 'sent' && ' Until it is approved and sent, it shows the current draft, and the client can’t see it.'}
+            {doc.status !== 'sent' && (doc.revision && doc.revision > 1
+              ? ` This is version ${doc.revision}, not sent yet. The client still sees version ${doc.revision - 1} until this one is approved and sent.`
+              : ' Until it is approved and sent, it shows the current draft, and the client can’t see it.')}
           </span>
           <Link className="btn quiet" to={`/proposals/${id}`}>Back to the proposal</Link>
         </div>
@@ -74,9 +79,16 @@ export function ClientProposal({ preview = false }: { preview?: boolean }) {
         <span className="mark">Koya Talent</span>
         <span className="muted small tnum">{doc.ref}</span>
       </header>
+      {doc.update && (
+        <div className="update-note" role="note">
+          <strong>Updated proposal.</strong>{' '}
+          {doc.update.replaces ? `This version replaces the one sent on ${longDate(doc.update.replaces)}.` : 'This version replaces an earlier one.'}{' '}
+          Earlier links now show this version.
+        </div>
+      )}
       <div className="room">
         <aside className="wall-label" aria-label="Proposal summary">
-          <h1 className="company">Proposal for {doc.company_name}</h1>
+          <h1 className="company">{doc.update ? 'Updated proposal' : 'Proposal'} for {doc.company_name}</h1>
           <p className="for">
             for {doc.client_name}
             <br />

@@ -76,7 +76,7 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
               const open = p.sectionCount === 0 ? null : p.openItems;
               return (
                 <tr key={p.id} onClick={() => navigate(`/proposals/${p.id}`)}>
-                  <td className="ref" data-label="Ref"><Link to={`/proposals/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.ref}</Link></td>
+                  <td className="ref" data-label="Ref"><Link to={`/proposals/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.ref}</Link>{p.revision > 1 && <span className="muted small"> v{p.revision}</span>}</td>
                   <td data-label="Client" className="client-cell"><span className="co">{p.intake.company_name}</span><span className="small muted">{p.intake.client_name}</span></td>
                   <td className="value" data-label="Price"><PriceCell text={p.intake.estimated_pricing} /></td>
                   <td data-label="Stage"><span className={`stage-word ${st.tone}`}>{st.word}</span></td>

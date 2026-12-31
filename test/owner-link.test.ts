@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   recentView: false,
   allowance: { allowed: true, used: 1 },
   claudeCalls: 0,
+  link: null as Record<string, unknown> | null,
+  sentVersion: null as Record<string, unknown> | null,
 }));
 
 vi.mock('../lib/db', async (orig) => {
@@ -19,6 +21,8 @@ vi.mock('../lib/db', async (orig) => {
   const table = (name: string) => {
     const result = () => {
       if (name === 'proposals') return { data: state.proposal, error: null };
+      if (name === 'client_links') return { data: state.link, error: null };
+      if (name === 'sent_versions') return { data: state.sentVersion, error: null };
       if (name === 'events') return { data: state.recentView ? [{ id: 1 }] : [], error: null };
       if (name === 'profiles') return { data: { full_name: 'Sam Okafor', email: 'sam@example.com' }, error: null };
       return { data: null, error: null };
@@ -69,6 +73,8 @@ beforeEach(() => {
   state.recentView = false;
   state.allowance = { allowed: true, used: 1 };
   state.claudeCalls = 0;
+  state.link = null;
+  state.sentVersion = null;
 });
 
 describe('only the owner changes a proposal', () => {
@@ -108,8 +114,12 @@ describe('the hourly Claude allowance is taken before the call', () => {
 describe('client links', () => {
   const token = 'A'.repeat(32);
   const sent = (daysAgo: number) => {
-    state.proposal = { ...state.proposal!, status: 'sent', sent_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
-      client_token_hash: createHash('sha256').update(token).digest('hex'), approved_hash: contentHash(intake as never, sections as never), pdf_path: null };
+    const sentAt = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    const hash = contentHash(intake as never, sections as never);
+    state.proposal = { ...state.proposal!, status: 'sent', revision: 1, sent_at: sentAt,
+      client_token_hash: createHash('sha256').update(token).digest('hex'), approved_hash: hash, pdf_path: null };
+    state.link = { proposal_id: 'p1', revision: 1, revoked_at: null, revoked_reason: null };
+    state.sentVersion = { revision: 1, approved_hash: hash, intake, sections, pdf_path: null, to_email: intake.client_email, sent_at: sentAt, supporting: [] };
   };
   it('works within 90 days and says until when', async () => {
     sent(89);

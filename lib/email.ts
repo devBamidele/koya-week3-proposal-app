@@ -16,8 +16,10 @@ const SERIF = "Newsreader,Georgia,'Times New Roman',serif";
 /** "31 March 2027", as shown to clients. */
 export const clientDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string, validUntil?: string) {
-  const subject = `Proposal for ${intake.company_name} (${ref})`;
+/** `replaces`: when this is a revised version, the date the version it replaces was sent. */
+export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string, validUntil?: string, replaces?: string) {
+  const subject = `${replaces ? 'Updated proposal' : 'Proposal'} for ${intake.company_name} (${ref})`;
+  const updateLine = replaces ? `This is an updated version of your proposal. It replaces the one we sent on ${clientDate(replaces)}, and the earlier link now shows this version too.` : '';
   const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
   const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
   const { lead, rest } = splitPrice(price);
@@ -26,7 +28,7 @@ export function clientEmail(intake: Intake, link: string, ref: string, approvedA
   // Plain-text part: the client email template, word for word, plus the two key facts.
   const text = `Hi ${intake.client_name},
 
-Thanks again for taking the time to speak with us. Based on our conversation, we have put together a customized proposal for your review.
+${updateLine ? `${updateLine}\n\n` : ''}Thanks again for taking the time to speak with us. Based on our conversation, we have put together a customized proposal for your review.
 
 Proposal ${ref}
 Estimated price: ${price}
@@ -68,7 +70,7 @@ Koya Talent`;
     <td align="right" style="padding:0 0 14px;font-family:${SANS};font-size:13px;color:${C.stone}">${esc(ref)}</td>
   </tr></table>
 
-  <h1 style="margin:40px 0 10px;font-family:${SERIF};font-size:34px;line-height:1.1;font-weight:normal;letter-spacing:-0.3px;color:${C.ink}">Proposal for ${esc(intake.company_name)}</h1>
+  <h1 style="margin:40px 0 10px;font-family:${SERIF};font-size:34px;line-height:1.1;font-weight:normal;letter-spacing:-0.3px;color:${C.ink}">${replaces ? 'Updated proposal' : 'Proposal'} for ${esc(intake.company_name)}</h1>
   <p style="margin:0 0 28px;font-family:${SERIF};font-style:italic;font-size:17px;line-height:1.4;color:${C.stone}">for ${esc(intake.client_name)}</p>
 
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.ink}">
@@ -82,6 +84,7 @@ Koya Talent`;
   </tr></table>
 
   ${p(`Hi ${esc(intake.client_name)},`)}
+  ${updateLine ? p(`<strong>${esc(updateLine)}</strong>`) : ''}
   ${p('Thanks again for taking the time to speak with us. Based on our conversation, we have put together a customized proposal for your review.')}
   ${p('This document outlines the project scope, timeline, pricing details, and recommended approach.')}
   ${p('If you have any questions or would like to make adjustments, feel free to reach out. We are happy to iterate with you.')}

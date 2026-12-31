@@ -67,6 +67,8 @@ export interface Proposal {
   client_token_hash: string | null;
   client_link_revoked: boolean;
   sent_at: string | null;
+  /** The version of the proposal being worked on: 1 until it is revised after sending. */
+  revision: number;
   version: number;
   created_at: string;
   updated_at: string;
@@ -107,7 +109,7 @@ export async function saveProposal(
   id: string,
   expectedVersion: number,
   patch: Partial<Omit<Proposal, 'id' | 'ref' | 'version'>>,
-  sections: (SectionRow & { replaced_by?: 'regenerate' | 'edit' | 'intake_change' })[],
+  sections: (SectionRow & { replaced_by?: 'regenerate' | 'edit' | 'intake_change' | 'discard' })[],
   event: Omit<EventInput, 'proposal_id'> | null,
   step: string,
 ): Promise<number> {

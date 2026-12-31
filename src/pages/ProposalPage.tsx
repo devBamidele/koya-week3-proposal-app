@@ -6,7 +6,7 @@ import { validateIntake } from '../../lib/intake';
 import { ACCEPT, fileProblem, MAX_FILES, readAsBase64 } from '../lib/files';
 import { INTAKE_LABELS, SECTION_TITLES, type Flag, type Intake, type SectionKey } from '../../lib/types';
 import { api, ApiError, type ApiFailure } from '../lib/api';
-import { loadProposal, type EventRow, type Profile, type ProposalRow, type SectionData } from '../lib/data';
+import { loadProposal, type ClientLinkRow, type EventRow, type Profile, type ProposalRow, type SectionData, type SentVersionRow } from '../lib/data';
 import { clock, commitmentOf, firstName, longDate, shortDate, splitPrice, timeAgo } from '../lib/format';
 import { STAGE } from '../lib/stage';
 import { Failure, Note } from '../ui/Chrome';
@@ -14,7 +14,7 @@ import { Arrow, Check, Download, Pen, Redo, Send } from '../ui/Icons';
 import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
 import { TestInboxHint, TestModeBox } from '../ui/TestMode';
 
-type Bundle = { p: ProposalRow; sections: SectionData[]; events: EventRow[] };
+type Bundle = { p: ProposalRow; sections: SectionData[]; events: EventRow[]; versions: SentVersionRow[]; links: ClientLinkRow[] };
 
 export function ProposalPage({ me, people }: { me: Profile; people: Map<string, Profile> }) {
   const { id = '' } = useParams();
@@ -74,7 +74,7 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
   if (data === undefined) return failure ? <Failure f={failure} /> : <p className="muted" aria-live="polite">Loading…</p>;
   if (data === null) return <Note title="This proposal does not exist, or you can’t see it." />;
 
-  const { p, sections, events } = data;
+  const { p, sections, events, versions, links } = data;
   // Only the owner can change a proposal; another salesperson sees it read-only, with "Take over".
   const isSales = me.role === 'sales' && p.owner_id === me.user_id;
   const owner = people.get(p.owner_id);
@@ -87,7 +87,22 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
   const pdfFailed = !p.pdf_path && (p.status === 'approved' || p.status === 'delivery_failed') ? lastOf('pdf', 'failed') : undefined;
   const sendFailed = p.status === 'delivery_failed' ? lastOf('send', 'failed') : undefined;
   const pastApproval = lastOf('approve');
-  const voided = Boolean(pastApproval) && (p.status === 'draft' || p.status === 'changes_requested');
+  const lastRevise = lastOf('revise');
+  // An approval of an earlier version doesn't "no longer count": a revision starts the approval afresh.
+  const voided = Boolean(pastApproval) && (p.status === 'draft' || p.status === 'changes_requested')
+    && !(lastRevise && new Date(lastRevise.created_at) >= new Date(pastApproval!.created_at));
+  // While a revision is in progress: the version the client still sees, and what has changed since it.
+  const lastSent = versions[0] ?? null;
+  const inRevision = p.revision > 1 && p.status !== 'sent' && lastSent?.revision === p.revision - 1;
+  const changedSince = (key: SectionKey) => {
+    if (!inRevision || !lastSent) return false;
+    const before = lastSent.sections.find((x) => x.key === key)?.body;
+    const now = sections.find((x) => x.key === key)?.body;
+    return before !== now;
+  };
+  const changedList = inRevision ? sections.filter((x) => changedSince(x.key)).map((x) => SECTION_TITLES[x.key]) : [];
+  const emailChanged = inRevision && lastSent ? lastSent.to_email.trim().toLowerCase() !== p.intake.client_email.trim().toLowerCase() : false;
+  const liveLinks = links.filter((l) => !l.revoked_at).length;
 
   const openPdf = async () => {
     try {
@@ -141,7 +156,7 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
           <p className="for">
             for {p.intake.client_name}
             <br />
-            prepared by {p.intake.salesperson_name} <span className="ref">· {p.ref}</span>
+            prepared by {p.intake.salesperson_name} <span className="ref">· {p.ref}{p.revision > 1 ? ` · version ${p.revision}` : ''}</span>
           </p>
 
           <Commitments p={p} sections={sections} gaps={gaps} block={block} />
@@ -160,6 +175,10 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
             showFirst={showFirst}
             sections={sections}
             ownerName={owner?.full_name ?? 'another salesperson'}
+            lastSent={lastSent}
+            changedList={changedList}
+            emailChanged={emailChanged}
+            liveLinks={liveLinks}
           />
         </aside>
 
@@ -171,9 +190,12 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
             <Stop
               label="Sent"
               state={stopState.sent}
-              sub={p.status === 'sent' ? (p.client_link_revoked ? 'Link withdrawn' : lastView ? `Opened ${timeAgo(lastView.created_at)} ago` : `${shortDate(p.sent_at)} · not opened`) : p.status === 'delivery_failed' ? 'Not delivered' : ''}
+              sub={p.status === 'sent' ? (p.client_link_revoked ? 'Link withdrawn' : lastView ? `Opened ${timeAgo(lastView.created_at)} ago` : `${shortDate(p.sent_at)} · not opened`) : p.status === 'delivery_failed' ? 'Not delivered' : inRevision ? `Version ${lastSent!.revision} sent ${shortDate(lastSent!.sent_at)}` : ''}
             />
           </ol>
+          {inRevision && lastSent && (
+            <RevisionNote p={p} lastSent={lastSent} changedList={changedList} isSales={isSales} busy={busy} act={act} />
+          )}
           {sections.length > 0 && (
             <p className="preview-link small"><Link className="linkish" to={`/proposals/${p.id}/preview`}>Preview as the client sees it</Link></p>
           )}
@@ -202,11 +224,14 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
                 editable={editable && !busy}
                 busy={busy}
                 act={act}
+                changed={changedSince(s.key)}
               />
             ))}
           </div>
 
           <IntakePanel p={p} gaps={gaps} editable={editable && !busy} act={act} />
+
+          {versions.length > 0 && <SentVersions p={p} versions={versions} links={links} people={people} onError={setFailure} />}
 
           <details className="drawer">
             <summary>
@@ -292,8 +317,13 @@ function NextAction(props: {
   showFirst: () => void;
   sections: SectionData[];
   ownerName: string;
+  lastSent: SentVersionRow | null;
+  changedList: string[];
+  emailChanged: boolean;
+  liveLinks: number;
 }) {
   const { p, me, hasDraft, blockers: block, busy, act } = props;
+  const inRevision = p.revision > 1 && p.status !== 'sent' && props.lastSent?.revision === p.revision - 1;
   const [confirmSend, setConfirmSend] = useState(false);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
@@ -343,7 +373,10 @@ function NextAction(props: {
         <>
           <button className="btn primary" disabled={!!busy || block.length > 0} onClick={props.approveNow}>{busy === 'approve' ? 'Approving…' : <>Approve <Check /></>}</button>
           <button className="btn" disabled={!!busy} onClick={() => setAsking(true)}>Request changes</button>
-          <span className="why">Approval covers exactly this text. Any later edit voids it.</span>
+          <span className="why">
+            Approval covers exactly this text. Any later edit voids it.
+            {inRevision && <> This is version {p.revision}: {props.changedList.length ? <>changed since version {p.revision - 1}: <strong>{props.changedList.join(', ')}</strong>.</> : <>no section changed since version {p.revision - 1}.</>}{props.emailChanged && <> The client email changed too.</>}</>}
+          </span>
         </>
       );
     } else {
@@ -360,7 +393,13 @@ function NextAction(props: {
     } else if (confirmSend) {
       body = (
         <>
-          <span className="why">Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? This can’t be unsent.</span>
+          <span className="why">
+            {inRevision ? <>Email version {p.revision} to {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? </> : <>Email {p.intake.client_name} at <strong>{p.intake.client_email}</strong>? </>}
+            This can’t be unsent.
+            {inRevision && (props.emailChanged
+              ? <> The client email changed since version {p.revision - 1}, so every earlier link will be withdrawn.</>
+              : <> Every link the client already has will show this version.</>)}
+          </span>
           {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} />}
           <div className="row-actions">
             <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? 'Sending…' : <>Send now <Send /></>}</button>
@@ -379,19 +418,105 @@ function NextAction(props: {
       );
     }
   } else if (p.status === 'sent') {
-    body = isSales && !p.client_link_revoked ? (
+    const v = p.revision;
+    body = isSales ? (
       <>
-        <span className="why">Sent. The client’s link shows only this approved version.</span>
-        {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} sent />}
-        <button className="btn danger" disabled={!!busy} onClick={() => act('revoke_link', '/api/transition', { ...base, action: 'revoke_link' })}>Withdraw link</button>
+        <span className="why">
+          {p.client_link_revoked
+            ? <>The client link was withdrawn, so the client can no longer open it. To send a corrected version, revise it: sending creates a new link.</>
+            : <>Version {v} sent. It’s locked, so the client’s copy can never change under them. To change anything, revise it: the client keeps seeing version {v} until you send version {v + 1}.</>}
+        </span>
+        {EMAIL_TEST_MODE && !p.client_link_revoked && <TestModeBox email={p.intake.client_email} sent />}
+        <div className="row-actions">
+          <button className="btn primary" disabled={!!busy} onClick={() => act('revise', '/api/transition', { ...base, action: 'revise' })}>
+            {busy === 'revise' ? 'Starting…' : <><Pen /> Revise (version {v + 1})</>}
+          </button>
+          {!p.client_link_revoked && (
+            <button className="btn danger" disabled={!!busy} onClick={() => act('revoke_link', '/api/transition', { ...base, action: 'revoke_link' })}>
+              Withdraw link{props.liveLinks > 1 ? `s (${props.liveLinks})` : ''}
+            </button>
+          )}
+        </div>
+        {!p.client_link_revoked && <span className="small muted">Withdraw only if it went to the wrong person or must not be read. A revision replaces it on its own.</span>}
       </>
     ) : (
-      <span className="why">{p.client_link_revoked ? 'The client link was withdrawn.' : 'Sent to the client.'}</span>
+      <span className="why">{p.client_link_revoked ? 'The client link was withdrawn.' : `Version ${p.revision} sent to the client.`}</span>
     );
   } else {
     body = <span className="why">{STAGE[p.status].word}.</span>;
   }
   return <div className="next">{body}</div>;
+}
+
+/** Shown while a revision is in progress: what the client still sees, and a way back if the revision isn't wanted. */
+function RevisionNote({ p, lastSent, changedList, isSales, busy, act }: {
+  p: ProposalRow; lastSent: SentVersionRow; changedList: string[]; isSales: boolean; busy: string | null;
+  act: (label: string, path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const canDiscard = isSales && p.status !== 'delivery_failed';
+  return (
+    <div className="revision-note" role="note">
+      <span>
+        <strong>Version {p.revision}, not sent yet.</strong> The client still sees version {lastSent.revision}, sent {longDate(lastSent.sent_at)}.
+        {' '}{changedList.length ? `Changed so far: ${changedList.join(', ')}.` : 'Nothing changed yet.'}
+      </span>
+      {canDiscard && (confirm ? (
+        <span className="row-actions">
+          <span className="small">Go back to version {lastSent.revision} exactly as sent? These changes are kept only in the section history.</span>
+          <button className="btn danger" disabled={!!busy} onClick={async () => { await act('discard_revision', '/api/transition', { id: p.id, version: p.version, action: 'discard_revision' }); setConfirm(false); }}>Discard changes</button>
+          <button className="btn quiet" onClick={() => setConfirm(false)}>Keep working</button>
+        </span>
+      ) : (
+        <button className="btn quiet" disabled={!!busy} onClick={() => setConfirm(true)}>Discard this revision</button>
+      ))}
+    </div>
+  );
+}
+
+/** Every version sent, newest first: when, to whom, the price, who approved it, its PDF; and the state of the links. */
+function SentVersions({ p, versions, links, people, onError }: {
+  p: ProposalRow; versions: SentVersionRow[]; links: ClientLinkRow[]; people: Map<string, Profile>; onError: (f: ApiFailure) => void;
+}) {
+  const live = links.filter((l) => !l.revoked_at).length;
+  const openPdf = async (revision: number) => {
+    try {
+      const r = await api<{ url: string }>(`/api/pdf?id=${p.id}&revision=${revision}`);
+      window.open(r.url, '_blank', 'noopener');
+    } catch (err) {
+      if (err instanceof ApiError) onError(err.failure);
+    }
+  };
+  return (
+    <details className="drawer" open={versions.length > 1}>
+      <summary>
+        <span className="drawer-title">Sent versions</span>
+        <span className="muted small">{versions.length} sent · {live} live link{live === 1 ? '' : 's'}{links.length > live ? `, ${links.length - live} withdrawn` : ''}</span>
+      </summary>
+      <ol className="versions">
+        {versions.map((v) => {
+          const price = commitmentOf(v.sections.find((x) => x.key === 'pricing')?.body);
+          const isLatest = v.revision === versions[0].revision;
+          return (
+            <li key={v.revision}>
+              <span className="v">v{v.revision}</span>
+              <span>{longDate(v.sent_at)} · {price || '—'}{isLatest ? <span className="muted"> · what the client sees</span> : <span className="muted"> · replaced</span>}</span>
+              {v.pdf_path ? <button className="linkish" onClick={() => openPdf(v.revision)}><Download /> PDF</button> : <span />}
+              <span className="meta">
+                To {v.to_email}{v.approved_by ? ` · approved by ${people.get(v.approved_by)?.full_name ?? 'an approver'}` : ''}{v.sent_by ? ` · sent by ${people.get(v.sent_by)?.full_name ?? 'a salesperson'}` : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {links.some((l) => l.revoked_at) && (
+        <p className="small muted">
+          {links.filter((l) => l.revoked_reason === 'recipient_changed').length > 0 && 'Links sent to an earlier address were withdrawn when the client email changed. '}
+          {links.filter((l) => l.revoked_reason === 'withdrawn').length > 0 && 'Some links were withdrawn by hand.'}
+        </p>
+      )}
+    </details>
+  );
 }
 
 /** The price: its lead amount set very large, the terms after it small. Without a clear amount, size by length. */
@@ -468,8 +593,9 @@ function SectionModule(props: {
   editable: boolean;
   busy: string | null;
   act: (label: string, path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  changed?: boolean;
 }) {
-  const { s, p, isOpen, dimmed, toggle, editable, busy, act } = props;
+  const { s, p, isOpen, dimmed, toggle, editable, busy, act, changed } = props;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(s.body);
   const [instruction, setInstruction] = useState('');
@@ -489,7 +615,7 @@ function SectionModule(props: {
       <button className="module-row" onClick={toggle} aria-expanded={isOpen} aria-controls={`body-${s.key}`}>
         <span className="title">{SECTION_TITLES[s.key]}</span>
         <span className="first">{regenerating ? 'Rewriting…' : copied ? commitmentOf(s.body) : firstLine(s.body)}</span>
-        <span className={`state ${tab.cls}`}>{tab.cls === 'ok' ? (copied ? 'From intake' : s.origin === 'edited' ? 'Edited' : 'Claude') : tab.text}</span>
+        <span className={`state ${tab.cls}${changed && tab.cls === 'ok' ? ' changed' : ''}`}>{tab.cls === 'ok' ? (changed ? `Changed in v${p.revision}` : copied ? 'From intake' : s.origin === 'edited' ? 'Edited' : 'Claude') : tab.text}</span>
       </button>
       {isOpen && (
         <div className="module-body" id={`body-${s.key}`}>

@@ -60,7 +60,7 @@ function requireSales(ctx: Ctx) {
 }
 
 function requireEditable(p: Proposal, step: string) {
-  if (p.status === 'sent') throw new AppError(422, step, `${p.ref} has already been sent to the client, so it is locked.`, 'Create a new proposal for any changes.');
+  if (p.status === 'sent') throw new AppError(422, step, `${p.ref} has already been sent to the client, so it is locked.`, `Press "Revise" to start version ${p.revision + 1}. The client keeps seeing the sent version until you send the new one.`);
   if (!EDITABLE.includes(p.status)) throw new AppError(422, step, `${p.ref} can't be changed in its current state.`, 'Reload the page.');
 }
 
@@ -491,7 +491,9 @@ async function buildPdf(ctx: Ctx, p: Proposal, sections: StoredSection[]): Promi
     fault(ctx, 'pdf', 'Injected PDF failure (test).');
     const { data: approver } = await db().from('profiles').select('full_name').eq('user_id', p.approved_by!).maybeSingle();
     const bytes = await renderPdf({ ref: p.ref, intake: p.intake, sections, approvedBy: approver?.full_name ?? 'Approver', approvedAt: p.approved_at!, hash: p.approved_hash! });
-    const path = `${p.id}/${p.approved_hash}.pdf`;
+    // Version 1 keeps its original file name. Later versions get their own, so a revision that repeats earlier
+    // text never overwrites the PDF on record for a version already sent.
+    const path = (p.revision ?? 1) > 1 ? `${p.id}/r${p.revision}-${p.approved_hash}.pdf` : `${p.id}/${p.approved_hash}.pdf`;
     const { error } = await db().storage.from('proposals').upload(path, bytes, { contentType: 'application/pdf', upsert: true });
     if (error) throw new AppError(502, 'pdf', `The PDF was built but could not be stored: ${error.message}`, 'Retry the PDF. If it keeps failing, check the Supabase storage bucket "proposals" exists.');
     const version = await saveProposal(p.id, p.version, { pdf_path: path }, [], {
@@ -515,11 +517,14 @@ export async function retryPdf(ctx: Ctx, id: string) {
   return { version: r.version };
 }
 
-export async function pdfLink(ctx: Ctx, id: string) {
+export async function pdfLink(ctx: Ctx, id: string, revision?: number) {
   ctx.proposalId = id;
   const { p } = await loadProposal(id);
-  if (!p.pdf_path) throw new AppError(404, 'pdf', 'There is no PDF yet.', 'It is created when the proposal is approved.');
-  const { data, error } = await db().storage.from('proposals').createSignedUrl(p.pdf_path, 300, { download: `${p.ref}.pdf` });
+  // An earlier sent version: its PDF as it was sent.
+  const path = revision ? (await lastSentVersion(id, revision))?.pdf_path : p.pdf_path;
+  if (!path) throw new AppError(404, 'pdf', revision ? `There is no PDF on record for version ${revision}.` : 'There is no PDF yet.', revision ? 'Reload the page.' : 'It is created when the proposal is approved.');
+  const name = revision ? `${p.ref} v${revision}.pdf` : p.revision > 1 ? `${p.ref} v${p.revision}.pdf` : `${p.ref}.pdf`;
+  const { data, error } = await db().storage.from('proposals').createSignedUrl(path, 300, { download: name });
   if (error) throw new AppError(502, 'pdf', 'Could not open the PDF.', 'Try again.');
   return { url: data.signedUrl };
 }
@@ -527,8 +532,9 @@ export async function pdfLink(ctx: Ctx, id: string) {
 // Send ---------------------------------------------------------------------------------
 
 /** Idempotency key for one delivery: the same approved text and key generation always give the same key. */
-export function deliveryKey(proposalId: string, approvedHash: string, sendKey: number): string {
-  return `proposal-send/${proposalId}/${approvedHash.slice(0, 24)}/${sendKey}`;
+export function deliveryKey(proposalId: string, approvedHash: string, sendKey: number, revision = 1): string {
+  // Version 1 keeps the original key format, so a retry of a send started before revisions existed is unchanged.
+  return `proposal-send/${proposalId}/${approvedHash.slice(0, 24)}/${sendKey}${revision > 1 ? `/r${revision}` : ''}`;
 }
 
 /** After a failed send: keep the key if the email may have gone out (so a retry can't deliver twice); move on only after a definite refusal. */
@@ -557,10 +563,11 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   }
 
   const link = `${appUrl.replace(/\/$/, '')}/p/${delivery.token}`;
+  const previous = p.revision > 1 ? await lastSentVersion(p.id) : null;
   // The date comes from when this delivery was first claimed, so a retry builds the identical email.
-  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined, linkValidUntil(delivery.createdAt));
+  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined, linkValidUntil(delivery.createdAt), previous?.sent_at);
   const { data: owner } = await db().from('profiles').select('email').eq('user_id', p.owner_id).maybeSingle();
-  const idempotencyKey = deliveryKey(p.id, hash, delivery.sendKey);
+  const idempotencyKey = deliveryKey(p.id, hash, delivery.sendKey, p.revision);
   let providerId: string;
   try {
     fault(ctx, 'send', 'Injected email failure (test).');
@@ -572,7 +579,7 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
       .update({ status: 'failed', error: e.message.slice(0, 500), send_key: nextSendKey(delivery.sendKey, uncertain), updated_at: new Date().toISOString() })
       .eq('id', delivery.id)).catch((dErr) => console.error('[send-fail-delivery-record-failed]', dErr));
     await saveProposal(id, p.version, { status: 'delivery_failed' }, [], {
-      actor_id: ctx.user.id, step: 'send', outcome: 'failed', message: e.message, action: e.action, detail: { ...e.detail, attempt: delivery.attempt, send_key: delivery.sendKey, to: p.intake.client_email },
+      actor_id: ctx.user.id, step: 'send', outcome: 'failed', message: e.message, action: e.action, detail: { ...e.detail, attempt: delivery.attempt, send_key: delivery.sendKey, revision: p.revision, to: p.intake.client_email },
     }, 'send').catch((saveErr) => console.error('[send-fail-record-failed]', saveErr));
     throw new AppError(e.status, 'send', e.message, e.action, { ...e.detail, logged: true });
   }
@@ -581,9 +588,15 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   // If that fails, the delivery keeps its token and key: sending again repeats the identical request, the email
   // service returns the first result without delivering again, and the record is completed.
   const tokenHash = createHash('sha256').update(delivery.token).digest('hex');
+  // The frozen copy the client will see until the next version is sent.
+  const snapshot = {
+    intake: p.intake, supporting: p.supporting, generation_hash: p.generation_hash, approved_by: p.approved_by, approved_at: p.approved_at, pdf_path: p.pdf_path,
+    sections: sections.map((s) => ({ key: s.key, position: s.position, body: s.body, origin: s.origin, flags: s.flags, sources_used: s.sources_used })),
+  };
+  const versionNote = p.revision > 1 ? ` Version ${p.revision}: every link the client already has now shows it.` : '';
   const { data: newVersion, error: mErr } = await withRetry(() => db().rpc('mark_sent', {
-    p_delivery_id: delivery.id, p_proposal_id: id, p_approved_hash: hash, p_provider_id: providerId, p_token_hash: tokenHash,
-    p_event: { actor_id: ctx.user.id, message: `Emailed to ${p.intake.client_name} (${p.intake.client_email}).`, detail: { provider_id: providerId, attempt: delivery.attempt, send_key: delivery.sendKey } },
+    p_delivery_id: delivery.id, p_proposal_id: id, p_approved_hash: hash, p_provider_id: providerId, p_token_hash: tokenHash, p_revision: p.revision, p_snapshot: snapshot,
+    p_event: { actor_id: ctx.user.id, message: `Emailed to ${p.intake.client_name} (${p.intake.client_email}).${versionNote}`, detail: { provider_id: providerId, attempt: delivery.attempt, send_key: delivery.sendKey } },
   }));
   if (mErr) {
     console.error('[sent-but-not-recorded]', id, providerId, mErr);
@@ -596,12 +609,12 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
 async function claimDelivery(p: Proposal, hash: string): Promise<{ id: number; attempt: number; sendKey: number; token: string; createdAt: string; alreadySent: boolean }> {
   const fresh = randomBytes(24).toString('base64url');
   const { data: inserted, error } = await db().from('deliveries')
-    .insert({ proposal_id: p.id, approved_hash: hash, to_email: p.intake.client_email, status: 'sending', link_token: fresh, send_key: 1 })
+    .insert({ proposal_id: p.id, revision: p.revision, approved_hash: hash, to_email: p.intake.client_email, status: 'sending', link_token: fresh, send_key: 1 })
     .select('id, created_at').maybeSingle();
   if (inserted) return { id: inserted.id, attempt: 1, sendKey: 1, token: fresh, createdAt: inserted.created_at, alreadySent: false };
   if (error && error.code !== '23505') throw dbError('send', error);
 
-  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, send_key, link_token, created_at, updated_at').eq('proposal_id', p.id).eq('approved_hash', hash).single();
+  const { data: existing, error: rErr } = await db().from('deliveries').select('id, status, attempts, send_key, link_token, created_at, updated_at').eq('proposal_id', p.id).eq('revision', p.revision).eq('approved_hash', hash).single();
   if (rErr || !existing) throw dbError('send', rErr);
   if (existing.status === 'sent') return { id: existing.id, attempt: existing.attempts, sendKey: existing.send_key, token: '', createdAt: existing.created_at, alreadySent: true };
   if (existing.status === 'sending' && Date.now() - new Date(existing.updated_at).getTime() < SENDING_STALE_MS) {
@@ -641,11 +654,102 @@ export async function revokeLink(ctx: Ctx, id: string, version: number) {
   ctx.proposalId = id;
   const { p } = await loadProposal(id);
   requireOwner(ctx, p, 'revoke_link');
-  if (p.status !== 'sent' || p.client_link_revoked) throw new AppError(422, 'revoke_link', 'There is no active client link.', '');
-  const newVersion = await saveProposal(id, version, { client_link_revoked: true }, [], {
-    actor_id: ctx.user.id, step: 'revoke_link', outcome: 'ok', message: `${ctx.user.full_name} withdrew the client link. The client now sees a "withdrawn" notice.`,
-  }, 'revoke_link');
-  return { version: newVersion };
+  if (p.client_link_revoked || !p.sent_at) throw new AppError(422, 'revoke_link', 'There is no active client link.', 'Reload the page.');
+  // Every link emailed for this proposal is cut in the same step as the flag, so none can be left working.
+  const { data, error } = await withRetry(() => db().rpc('revoke_links', {
+    p_id: id, p_expected_version: version,
+    p_event: { actor_id: ctx.user.id, message: `${ctx.user.full_name} withdrew the client link. The client now sees a "withdrawn" notice.` },
+  }));
+  if (error) {
+    if (error.message?.includes('version_conflict')) throw conflict('revoke_link');
+    throw dbError('revoke_link', error);
+  }
+  return { version: data as number };
+}
+
+// Revisions: change a proposal after it has been sent ------------------------------------
+// A sent proposal is never edited in place. "Revise" starts the next version of the same proposal; it goes through
+// the checks and approval again. The client keeps seeing the last sent version (a frozen copy) until the new one is
+// sent, and then every link they already have shows the new one.
+
+export interface SentVersion {
+  revision: number;
+  approved_hash: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  intake: Intake;
+  supporting: StoredDoc[];
+  generation_hash: string | null;
+  sections: StoredSection[];
+  pdf_path: string | null;
+  to_email: string;
+  sent_at: string;
+}
+
+async function lastSentVersion(proposalId: string, revision?: number): Promise<SentVersion | null> {
+  let q = db().from('sent_versions').select('revision, approved_hash, approved_by, approved_at, intake, supporting, generation_hash, sections, pdf_path, to_email, sent_at').eq('proposal_id', proposalId);
+  if (revision !== undefined) q = q.eq('revision', revision);
+  const { data, error } = await withRetry(() => q.order('revision', { ascending: false }).limit(1).maybeSingle());
+  if (error) throw dbError('load', error);
+  return (data as SentVersion | null) ?? null;
+}
+
+export async function revise(ctx: Ctx, id: string, version: number) {
+  requireSales(ctx);
+  ctx.proposalId = id;
+  const { p } = await loadProposal(id);
+  requireOwner(ctx, p, 'revise');
+  // A second click (or a second tab) after the first one worked: nothing more to do.
+  if (p.status !== 'sent' && p.revision > 1 && version !== p.version) return { version: p.version, revision: p.revision, unchanged: true };
+  if (p.status !== 'sent') throw new AppError(422, 'revise', `${p.ref} has not been sent, so it can be changed directly.`, 'Reload the page.');
+  if (p.version !== version) throw conflict('revise');
+  const sent = await lastSentVersion(id);
+  if (!sent) throw new AppError(422, 'revise', `${p.ref} has no record of what was sent, so it can't be revised safely.`, 'Create a new proposal for this client instead.');
+  const next = p.revision + 1;
+  try {
+    const newVersion = await saveProposal(id, version, { status: 'draft', revision: next, approved_hash: null, approved_by: null, approved_at: null, pdf_path: null, review_note: null }, [], {
+      actor_id: ctx.user.id, step: 'revise', outcome: 'ok',
+      message: `${ctx.user.full_name} started version ${next} of ${p.ref}. The client still sees version ${sent.revision} until version ${next} is sent.`,
+      detail: { revision: next, from_revision: sent.revision },
+    }, 'revise');
+    return { version: newVersion, revision: next, unchanged: false };
+  } catch (err) {
+    // The one-open-proposal-per-client rule: a separate draft for this client already exists.
+    if (err instanceof AppError && String(err.detail?.db ?? '').includes('proposals_one_open_per_client')) {
+      throw new AppError(409, 'revise', `Another open proposal for ${p.intake.company_name} already exists, so ${p.ref} can't be reopened.`, 'Finish or send that proposal first, or make your changes there.');
+    }
+    throw err;
+  }
+}
+
+/** Undo "Revise": put the proposal back exactly as it was last sent. The discarded text stays in the section history. */
+export async function discardRevision(ctx: Ctx, id: string, version: number) {
+  requireSales(ctx);
+  ctx.proposalId = id;
+  const { p } = await loadProposal(id);
+  requireOwner(ctx, p, 'discard_revision');
+  if (p.status === 'sent') return { version: p.version, unchanged: true };
+  if (p.revision <= 1) throw new AppError(422, 'discard_revision', `${p.ref} has never been sent, so there is no sent version to go back to.`, 'Edit the draft instead.');
+  if (p.version !== version) throw conflict('discard_revision');
+  // A send of this version may have reached the client: it must be settled first, not hidden by going back.
+  const { data: tries, error: dErr } = await db().from('deliveries').select('status').eq('proposal_id', id).eq('revision', p.revision);
+  if (dErr) throw dbError('discard_revision', dErr);
+  if (p.status === 'delivery_failed' || (tries ?? []).some((d) => d.status === 'sending' || d.status === 'failed')) {
+    throw new AppError(409, 'discard_revision', `A send of version ${p.revision} was already attempted, so it may have reached the client.`, 'Try sending again (it cannot deliver twice), or check the Resend dashboard, before discarding.');
+  }
+  const sent = await lastSentVersion(id);
+  if (!sent || sent.revision !== p.revision - 1) throw new AppError(422, 'discard_revision', `The record of version ${p.revision - 1} is missing, so it can't be restored.`, 'Keep working on this version instead.');
+  const rows = sent.sections.map((s) => ({ ...s, replaced_by: 'discard' as const }));
+  const newVersion = await saveProposal(id, version, {
+    status: 'sent', revision: sent.revision, intake: sent.intake, supporting: sent.supporting, generation_hash: sent.generation_hash,
+    content_hash: sent.approved_hash, approved_hash: sent.approved_hash, approved_by: sent.approved_by, approved_at: sent.approved_at,
+    pdf_path: sent.pdf_path, sent_at: sent.sent_at, review_note: null,
+  }, rows, {
+    actor_id: ctx.user.id, step: 'discard_revision', outcome: 'ok',
+    message: `${ctx.user.full_name} discarded the changes in version ${p.revision}. ${p.ref} is back to version ${sent.revision}, exactly as sent. The earlier text is kept in the section history.`,
+    detail: { discarded: p.revision, restored: sent.revision },
+  }, 'discard_revision');
+  return { version: newVersion, unchanged: false };
 }
 
 // The client's view (no sign-in, token only) -------------------------------------------
@@ -653,62 +757,79 @@ export async function revokeLink(ctx: Ctx, id: string, version: number) {
 export async function clientView(token: string) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) throw new AppError(404, 'client_view', 'This proposal link is not valid.', 'Check the link in your email.');
   const tokenHash = createHash('sha256').update(token).digest('hex');
-  const { data: p, error } = await db().from('proposals').select('*').eq('client_token_hash', tokenHash).maybeSingle();
+  const { data: link, error: lErr } = await withRetry(() => db().from('client_links').select('proposal_id, revision, revoked_at, revoked_reason').eq('token_hash', tokenHash).maybeSingle());
+  if (lErr) throw dbError('client_view', lErr);
+  if (!link) throw new AppError(404, 'client_view', 'This proposal link is not valid.', 'Check the link in your email.');
+  const { data: p, error } = await db().from('proposals').select('*').eq('id', link.proposal_id).maybeSingle();
   if (error) throw dbError('client_view', error);
   if (!p) throw new AppError(404, 'client_view', 'This proposal link is not valid.', 'Check the link in your email.');
   const prop = p as Proposal;
-  if (prop.client_link_revoked) {
-    throw new AppError(410, 'client_view', 'This proposal link has been withdrawn.', `Please contact ${prop.intake.salesperson_name} at Koya Talent for the latest version.`);
+  const contact = `Please contact ${prop.intake.salesperson_name} at Koya Talent`;
+  if (link.revoked_at || prop.client_link_revoked) {
+    throw new AppError(410, 'client_view', 'This proposal link has been withdrawn.', `${contact} for the latest version.`);
   }
-  const validUntil = prop.sent_at ? linkValidUntil(prop.sent_at) : null;
-  if (validUntil && Date.now() > new Date(validUntil).getTime()) {
-    throw new AppError(410, 'client_view', `This proposal expired on ${clientDate(validUntil)}.`, `Prices and availability may have changed. Please contact ${prop.intake.salesperson_name} at Koya Talent for an up-to-date proposal.`);
+  // Always the latest version sent, as a frozen copy: a revision in progress never shows here until it is sent.
+  const sent = await lastSentVersion(prop.id);
+  if (!sent) {
+    await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'blocked', message: 'A client link was opened, but there is no sent version on record, so nothing was shown.', action: 'Check the proposal; it may need sending again.' });
+    throw new AppError(409, 'client_view', 'This proposal is being updated.', `${contact}.`);
   }
-  const { sections } = await loadProposal(prop.id);
-  // Integrity: the client only ever sees exactly the approved text.
-  if (prop.status !== 'sent' || contentHash(prop.intake, sections) !== prop.approved_hash) {
-    await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'blocked', message: 'A client link was opened but the text no longer matches the approved version, so nothing was shown.', action: 'Check the proposal; it may need sending again.' });
-    throw new AppError(409, 'client_view', 'This proposal is being updated.', `Please contact ${prop.intake.salesperson_name} at Koya Talent.`);
+  const validUntil = linkValidUntil(sent.sent_at);
+  if (Date.now() > new Date(validUntil).getTime()) {
+    throw new AppError(410, 'client_view', `This proposal expired on ${clientDate(validUntil)}.`, `Prices and availability may have changed. ${contact} for an up-to-date proposal.`);
+  }
+  // Integrity: the frozen copy must still be exactly the approved text.
+  if (contentHash(sent.intake, sent.sections) !== sent.approved_hash) {
+    await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'blocked', message: `A client link was opened, but the record of version ${sent.revision} no longer matches what was approved, so nothing was shown.`, action: 'Check the proposal; it may need sending again.' });
+    throw new AppError(409, 'client_view', 'This proposal is being updated.', `${contact}.`);
   }
   let pdfUrl: string | null = null;
-  if (prop.pdf_path) {
-    const { data } = await db().storage.from('proposals').createSignedUrl(prop.pdf_path, 600, { download: `${prop.ref} ${prop.intake.company_name}.pdf` });
+  if (sent.pdf_path) {
+    const { data } = await db().storage.from('proposals').createSignedUrl(sent.pdf_path, 600, { download: `${prop.ref} ${sent.intake.company_name}.pdf` });
     pdfUrl = data?.signedUrl ?? null;
   }
+  const earlier = sent.revision > 1 ? await lastSentVersion(prop.id, sent.revision - 1) : null;
   const { data: recent } = await db().from('events').select('id').eq('proposal_id', prop.id).eq('step', 'client_view').eq('outcome', 'ok')
     .gte('created_at', new Date(Date.now() - VIEW_LOG_EVERY_MS).toISOString()).limit(1);
-  if (!recent?.length) await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'ok', message: 'The client opened the proposal link.' });
-  return clientDoc(prop, sections, validUntil, pdfUrl);
+  if (!recent?.length) {
+    const old = link.revision < sent.revision ? ` (from the link emailed with version ${link.revision})` : '';
+    await logEvent({ proposal_id: prop.id, actor_id: null, step: 'client_view', outcome: 'ok', message: `The client opened version ${sent.revision}${old}.`, detail: { revision: sent.revision, link_revision: link.revision } });
+  }
+  return clientDoc(prop.ref, sent.intake, sent.sections, sent.sent_at, validUntil, pdfUrl, sent.revision > 1 ? { revision: sent.revision, replaces: earlier?.sent_at ?? null } : null);
 }
 
-function clientDoc(prop: Proposal, sections: { key: SectionKey; body: string }[], validUntil: string | null, pdfUrl: string | null) {
-  const i = prop.intake;
+function clientDoc(ref: string, i: Intake, sections: { key: SectionKey; body: string }[], issued: string | null, validUntil: string | null, pdfUrl: string | null, update: { revision: number; replaces: string | null } | null) {
   return {
-    ref: prop.ref,
+    ref,
     company_name: i.company_name,
     client_name: i.client_name,
     salesperson_name: i.salesperson_name,
     date_of_call: i.date_of_call,
-    issued: prop.sent_at,
+    issued,
     valid_until: validUntil,
-    sections: sections.map((s) => ({ key: s.key, title: SECTION_TITLES[s.key], body: s.body })),
+    sections: [...sections].sort((a, b) => SECTION_ORDER.indexOf(a.key) - SECTION_ORDER.indexOf(b.key)).map((s) => ({ key: s.key, title: SECTION_TITLES[s.key], body: s.body })),
     pdfUrl,
+    update,
   };
 }
+const SECTION_ORDER = Object.keys(SECTION_TITLES) as SectionKey[];
 
 /**
- * The client page as the client would see it, for a signed-in team member. Lets the team (and a reviewer, whose
- * inbox the test-mode email service can't reach) check the client's view without the emailed link.
- * Read-only, nothing is logged as a client view, and no PDF link is handed out.
+ * The client page as the client would see it once this version is sent, for a signed-in team member. Lets the team
+ * check the client's view without the emailed link. Read-only, nothing is logged as a client view, and no PDF link
+ * is handed out.
  */
 export async function clientPreview(ctx: Ctx, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AppError(404, 'client_view', 'That proposal does not exist.', 'Go back to the in-tray.');
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
-  const issued = p.sent_at;
-  return { ...clientDoc(p, sections, issued ? linkValidUntil(issued) : null, null), preview: true, status: p.status };
+  const issued = p.status === 'sent' ? p.sent_at : null;
+  const earlier = p.revision > 1 ? await lastSentVersion(id, p.revision - 1) : null;
+  return {
+    ...clientDoc(p.ref, p.intake, sections, issued, issued ? linkValidUntil(issued) : null, null, p.revision > 1 ? { revision: p.revision, replaces: earlier?.sent_at ?? null } : null),
+    preview: true, status: p.status, revision: p.revision,
+  };
 }
-
 
 // Daily sweep (Vercel cron) ------------------------------------------------------------
 // Catches work that stopped half-way with nobody looking: a send that crashed mid-flight, and an
