@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import type { ApiFailure } from '../lib/api';
 import type { Profile } from '../lib/data';
@@ -37,8 +37,18 @@ export function TopBar({ me }: { me: Profile }) {
 
 /** A failure says what failed, why, and what to do; and whether it reached the log. */
 export function Failure({ f, onDismiss, onReload }: { f: ApiFailure; onDismiss?: () => void; onReload?: () => void }) {
+  // A failure can appear while the person is scrolled elsewhere (e.g. at the Save button): bring it into view.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.bottom <= window.innerHeight) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  }, [f.message, f.action]);
   return (
-    <div className="notice" role="alert">
+    <div className="notice" role="alert" ref={ref}>
       <Alert />
       <div>
         <strong>{f.message}</strong>
