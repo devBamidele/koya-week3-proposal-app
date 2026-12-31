@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { loadList, type Profile, type ProposalRow } from '../lib/data';
+import { useLiveReload } from '../lib/live';
 import { splitPrice, timeAgo } from '../lib/format';
 import { needsMe, STAGE, withWhom } from '../lib/stage';
 import { Note } from '../ui/Chrome';
@@ -16,12 +17,10 @@ export function InTray({ me, people }: { me: Profile; people: Map<string, Profil
   const [filter, setFilter] = useState<Filter>('mine');
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const load = () => loadList().then(setRows).catch((e) => setError(String(e.message ?? e)));
-    load();
-    window.addEventListener('focus', load);
-    return () => window.removeEventListener('focus', load);
-  }, []);
+  const load = () => { loadList().then(setRows).catch((e) => setError(String(e.message ?? e))); };
+  useEffect(load, []);
+  // Any change to any proposal can move it between lists, so every change reloads the register.
+  useLiveReload(load, (e) => e.proposal_id !== null);
 
   const counts = useMemo(() => {
     const r = rows ?? [];

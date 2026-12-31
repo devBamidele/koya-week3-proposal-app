@@ -40,3 +40,6 @@ export const Send = (p: SVGProps<SVGSVGElement>) => (
 export const Plus = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M8 2.5v11M2.5 8h11" /></svg>
 );
+
+/** A small spinning ring for a button whose action is running. */
+export const Spinner = () => <span className="spinner" aria-hidden />;

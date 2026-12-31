@@ -30,6 +30,7 @@ import { db, dbError, loadProposal, logEvent, saveProposal, withRetry, type Prop
 import { clientDate, clientEmail, sendClientEmail } from './email.js';
 import { AppError, conflict } from './errors.js';
 import { fault, faultOn, type Ctx } from './http.js';
+import { notify } from './notify.js';
 import { validateIntake } from './intake.js';
 import { renderPdf } from './pdf.js';
 import { fullUserMessage, FullDraftSchema, PROMPT_VERSION, SECTION_SCHEMAS, sectionUserMessage } from './prompt.js';
@@ -442,6 +443,9 @@ export async function submit(ctx: Ctx, id: string, version: number) {
   const newVersion = await saveProposal(id, version, { status: 'in_review', content_hash: contentHash(p.intake, sections), review_note: null }, [], {
     actor_id: ctx.user.id, step: 'submit', outcome: 'ok', message: `${ctx.user.full_name} sent ${p.ref} for approval.`,
   }, 'submit');
+  const vNote = p.revision > 1 ? ` This is version ${p.revision} of a proposal already sent.` : '';
+  await notify(ctx, { kind: 'submit', proposal: { ...p, version: newVersion }, subject: `${p.ref} is waiting for your approval`,
+    lines: [`${ctx.user.full_name} sent the proposal for ${p.intake.company_name} (${p.ref}) for approval.${vNote}`, `Price: ${p.intake.estimated_pricing}`] });
   return { version: newVersion };
 }
 
@@ -455,6 +459,8 @@ export async function requestChanges(ctx: Ctx, id: string, version: number, note
   const newVersion = await saveProposal(id, version, { status: 'changes_requested', review_note: n.slice(0, 1000) }, [], {
     actor_id: ctx.user.id, step: 'request_changes', outcome: 'ok', message: `${ctx.user.full_name} asked for changes: ${n.slice(0, 200)}`,
   }, 'request_changes');
+  await notify(ctx, { kind: 'request_changes', proposal: { ...p, version: newVersion }, subject: `Changes asked on ${p.ref}`,
+    lines: [`${ctx.user.full_name} asked for changes on the proposal for ${p.intake.company_name} (${p.ref}):`, n.slice(0, 1000)] });
   return { version: newVersion };
 }
 
@@ -481,6 +487,10 @@ export async function approve(ctx: Ctx, id: string, version: number, seenHash: s
   // The PDF is built from the approved text straight away. If it fails, the approval stands and
   // the failure is shown with a retry; sending stays blocked until the PDF exists.
   const pdf = await buildPdf(ctx, { ...p, status: 'approved', approved_hash: hash, approved_by: ctx.user.id, approved_at: approvedAt, version: newVersion }, sections);
+  await notify(ctx, { kind: 'approve', proposal: { ...p, version: newVersion }, subject: `${p.ref} is approved${pdf.error ? '' : ' and ready to send'}`,
+    lines: [pdf.error
+      ? `${ctx.user.full_name} approved the proposal for ${p.intake.company_name} (${p.ref}), but its PDF could not be created. Open it and press Retry PDF before sending.`
+      : `${ctx.user.full_name} approved the proposal for ${p.intake.company_name} (${p.ref}). It is ready to send to the client.`] });
   return { version: pdf.version, pdfError: pdf.error };
 }
 

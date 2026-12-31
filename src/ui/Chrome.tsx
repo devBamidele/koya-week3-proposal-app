@@ -5,6 +5,7 @@ import type { Profile } from '../lib/data';
 import { supabase } from '../lib/supabase';
 import { Alert, Info } from './Icons';
 import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
+import { DesktopAlertsToggle } from './Notifier';
 
 
 export function TopBar({ me }: { me: Profile }) {
@@ -21,6 +22,7 @@ export function TopBar({ me }: { me: Profile }) {
             Email test mode
           </span>
         )}
+        <DesktopAlertsToggle />
         <span className="small">
           {me.full_name} <span className="muted">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
         </span>

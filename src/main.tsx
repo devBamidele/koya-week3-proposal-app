@@ -5,6 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import { loadProfiles, type Profile } from './lib/data';
 import { TopBar, Note } from './ui/Chrome';
+import { Notifier } from './ui/Notifier';
 import { Login } from './pages/Login';
 import { InTray } from './pages/InTray';
 import { NewProposal } from './pages/NewProposal';
@@ -56,6 +57,7 @@ function Team() {
   return (
     <div className="frame">
       <TopBar me={me} />
+      <Notifier me={me} people={people} />
       <Routes>
         <Route path="/" element={<InTray me={me} people={people} />} />
         <Route path="/new" element={<NewProposal me={me} />} />

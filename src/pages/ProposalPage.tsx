@@ -10,7 +10,8 @@ import { loadProposal, type ClientLinkRow, type EventRow, type Profile, type Pro
 import { clock, commitmentOf, firstName, longDate, shortDate, splitPrice, timeAgo } from '../lib/format';
 import { STAGE } from '../lib/stage';
 import { Failure, Note } from '../ui/Chrome';
-import { Arrow, Check, Download, Pen, Redo, Send } from '../ui/Icons';
+import { Arrow, Check, Download, Pen, Redo, Send, Spinner } from '../ui/Icons';
+import { useLiveReload } from '../lib/live';
 import { EMAIL_TEST_MODE, TEST_INBOX } from '../lib/emailMode';
 import { TestInboxHint, TestModeBox } from '../ui/TestMode';
 
@@ -36,11 +37,9 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
     }
   }, [id]);
 
-  useEffect(() => {
-    reload();
-    window.addEventListener('focus', reload);
-    return () => window.removeEventListener('focus', reload);
-  }, [reload]);
+  useEffect(() => { reload(); }, [reload]);
+  // Someone else's change (Jo approves on her phone) shows here within a second or two, without a refresh.
+  useLiveReload(reload, (e) => e.proposal_id === id);
 
   /** Run one server action; always reload afterwards so the screen shows the truth, success or not. */
   const act = useCallback(
@@ -221,7 +220,7 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
                 isOpen={open === s.key}
                 dimmed={open !== null && open !== s.key}
                 toggle={() => setOpen(open === s.key ? null : s.key)}
-                editable={editable && !busy}
+                editable={editable}
                 busy={busy}
                 act={act}
                 changed={changedSince(s.key)}
@@ -229,7 +228,7 @@ export function ProposalPage({ me, people }: { me: Profile; people: Map<string, 
             ))}
           </div>
 
-          <IntakePanel p={p} gaps={gaps} editable={editable && !busy} act={act} />
+          <IntakePanel p={p} gaps={gaps} editable={editable} busy={busy} act={act} />
 
           {versions.length > 0 && <SentVersions p={p} versions={versions} links={links} people={people} onError={setFailure} />}
 
@@ -335,13 +334,13 @@ function NextAction(props: {
     body = (
       <>
         <span className="why">{props.ownerName} owns this proposal. Taking it over moves it to you, and the log records the handover.</span>
-        <button className="btn" disabled={!!busy} onClick={() => act('take_over', '/api/transition', { ...base, action: 'take_over' })}>Take over</button>
+        <button className="btn" disabled={!!busy} onClick={() => act('take_over', '/api/transition', { ...base, action: 'take_over' })}>{busy === 'take_over' ? <><Spinner /> Taking over…</> : 'Take over'}</button>
       </>
     );
   } else if (isSales && (p.status === 'draft' || p.status === 'changes_requested')) {
     body = !hasDraft ? (
       <button className="btn primary" disabled={!!busy} onClick={() => act('generate', '/api/generate', base)}>
-        {busy === 'generate' ? 'Drafting…' : <>Draft with Claude <Arrow /></>}
+        {busy === 'generate' ? <><Spinner /> Drafting…</> : <>Draft with Claude <Arrow /></>}
       </button>
     ) : (
       block.length > 0 ? (
@@ -352,7 +351,7 @@ function NextAction(props: {
       ) : (
         <>
           <button className="btn primary" disabled={!!busy} onClick={() => act('submit', '/api/transition', { ...base, action: 'submit' })}>
-            Send for approval <Arrow />
+            {busy === 'submit' ? <><Spinner /> Sending for approval…</> : <>Send for approval <Arrow /></>}
           </button>
           <span className="why">Any approver can review it.</span>
         </>
@@ -365,13 +364,13 @@ function NextAction(props: {
           <label className="visually-hidden" htmlFor="note">What needs changing</label>
           <textarea id="note" className="editor" style={{ minHeight: '5rem' }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What needs changing?" />
           <div className="row-actions">
-            <button className="btn" disabled={!!busy || note.trim().length < 5} onClick={async () => { if (await act('request_changes', '/api/transition', { ...base, action: 'request_changes', note })) setAsking(false); }}>Send back</button>
+            <button className="btn" disabled={!!busy || note.trim().length < 5} onClick={async () => { if (await act('request_changes', '/api/transition', { ...base, action: 'request_changes', note })) setAsking(false); }}>{busy === 'request_changes' ? <><Spinner /> Sending back…</> : 'Send back'}</button>
             <button className="btn quiet" onClick={() => setAsking(false)}>Cancel</button>
           </div>
         </>
       ) : (
         <>
-          <button className="btn primary" disabled={!!busy || block.length > 0} onClick={props.approveNow}>{busy === 'approve' ? 'Approving…' : <>Approve <Check /></>}</button>
+          <button className="btn primary" disabled={!!busy || block.length > 0} onClick={props.approveNow}>{busy === 'approve' ? <><Spinner /> Approving and building the PDF…</> : <>Approve <Check /></>}</button>
           <button className="btn" disabled={!!busy} onClick={() => setAsking(true)}>Request changes</button>
           <span className="why">
             Approval covers exactly this text. Any later edit voids it.
@@ -386,7 +385,7 @@ function NextAction(props: {
     if (props.pdfFailed) {
       body = (
         <>
-          <button className="btn primary" disabled={!!busy} onClick={() => act('pdf', '/api/pdf', { id: p.id })}><Redo /> Retry PDF</button>
+          <button className="btn primary" disabled={!!busy} onClick={() => act('pdf', '/api/pdf', { id: p.id })}>{busy === 'pdf' ? <><Spinner /> Building the PDF…</> : <><Redo /> Retry PDF</>}</button>
           <span className="why">Sending waits for the PDF.</span>
         </>
       );
@@ -402,7 +401,7 @@ function NextAction(props: {
           </span>
           {EMAIL_TEST_MODE && <TestModeBox email={p.intake.client_email} />}
           <div className="row-actions">
-            <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? 'Sending…' : <>Send now <Send /></>}</button>
+            <button className="btn primary" disabled={!!busy} onClick={async () => { await act('send', '/api/send', base); setConfirmSend(false); }}>{busy === 'send' ? <><Spinner /> Sending…</> : <>Send now <Send /></>}</button>
             <button className="btn quiet" onClick={() => setConfirmSend(false)}>Cancel</button>
           </div>
         </>
@@ -429,11 +428,11 @@ function NextAction(props: {
         {EMAIL_TEST_MODE && !p.client_link_revoked && <TestModeBox email={p.intake.client_email} sent />}
         <div className="row-actions">
           <button className="btn primary" disabled={!!busy} onClick={() => act('revise', '/api/transition', { ...base, action: 'revise' })}>
-            {busy === 'revise' ? 'Starting…' : <><Pen /> Revise (version {v + 1})</>}
+            {busy === 'revise' ? <><Spinner /> Starting version {v + 1}…</> : <><Pen /> Revise (version {v + 1})</>}
           </button>
           {!p.client_link_revoked && (
             <button className="btn danger" disabled={!!busy} onClick={() => act('revoke_link', '/api/transition', { ...base, action: 'revoke_link' })}>
-              Withdraw link{props.liveLinks > 1 ? `s (${props.liveLinks})` : ''}
+              {busy === 'revoke_link' ? <><Spinner /> Withdrawing…</> : <>Withdraw link{props.liveLinks > 1 ? `s (${props.liveLinks})` : ''}</>}
             </button>
           )}
         </div>
@@ -464,7 +463,7 @@ function RevisionNote({ p, lastSent, changedList, isSales, busy, act }: {
       {canDiscard && (confirm ? (
         <span className="row-actions">
           <span className="small">Go back to version {lastSent.revision} exactly as sent? These changes are kept only in the section history.</span>
-          <button className="btn danger" disabled={!!busy} onClick={async () => { await act('discard_revision', '/api/transition', { id: p.id, version: p.version, action: 'discard_revision' }); setConfirm(false); }}>Discard changes</button>
+          <button className="btn danger" disabled={!!busy} onClick={async () => { await act('discard_revision', '/api/transition', { id: p.id, version: p.version, action: 'discard_revision' }); setConfirm(false); }}>{busy === 'discard_revision' ? <><Spinner /> Discarding…</> : 'Discard changes'}</button>
           <button className="btn quiet" onClick={() => setConfirm(false)}>Keep working</button>
         </span>
       ) : (
@@ -622,7 +621,7 @@ function SectionModule(props: {
           {flags.length > 0 && (
             <ul className="flags">
               {flags.map((f, i) => (
-                <FlagRow key={i} f={f} canConfirm={editable && f.kind === 'figure' && !f.confirmed} onConfirm={() => act('confirm', '/api/section', { ...base, action: 'confirm', token: f.token })} />
+                <FlagRow key={i} f={f} canConfirm={editable && f.kind === 'figure' && !f.confirmed} busy={!!busy} working={busy === `confirm-${s.key}-${f.token}`} onConfirm={() => act(`confirm-${s.key}-${f.token}`, '/api/section', { ...base, action: 'confirm', token: f.token })} />
               ))}
             </ul>
           )}
@@ -632,7 +631,7 @@ function SectionModule(props: {
               <textarea id={`edit-${s.key}`} className="editor" value={text} onChange={(e) => setText(e.target.value)} />
               <span className="small muted">Lines starting “- ” become bullet points. Write [[GAP: question]] to mark something still missing.</span>
               <div className="row-actions">
-                <button className="btn primary" disabled={!!busy || !text.trim() || text === s.body} onClick={async () => { if (await act(`edit-${s.key}`, '/api/section', { ...base, action: 'edit', body: text })) setEditing(false); }}>Save section</button>
+                <button className="btn primary" disabled={!!busy || !text.trim() || text === s.body} onClick={async () => { if (await act(`edit-${s.key}`, '/api/section', { ...base, action: 'edit', body: text })) setEditing(false); }}>{busy === `edit-${s.key}` ? <><Spinner /> Saving…</> : 'Save section'}</button>
                 <button className="btn quiet" onClick={() => { setText(s.body); setEditing(false); }}>Cancel</button>
               </div>
             </>
@@ -642,10 +641,10 @@ function SectionModule(props: {
           {s.sources_used.length > 0 && <span className="small muted">Drew on: {s.sources_used.join(', ')}</span>}
           {editable && !editing && (
             <div className="row-actions">
-              {!copied && <button className="btn" onClick={() => setEditing(true)}><Pen /> Edit</button>}
+              {!copied && <button className="btn" disabled={!!busy} onClick={() => setEditing(true)}><Pen /> Edit</button>}
               {copied ? (
                 <>
-                  <button className="btn" disabled={!!busy} onClick={() => act(`regen-${s.key}`, '/api/section', { ...base, action: 'regenerate', instruction: '' })}><Redo /> Refresh from intake</button>
+                  <button className="btn" disabled={!!busy} onClick={() => act(`regen-${s.key}`, '/api/section', { ...base, action: 'regenerate', instruction: '' })}>{regenerating ? <><Spinner /> Refreshing…</> : <><Redo /> Refresh from intake</>}</button>
                   <span className="small muted">Copied word for word. Change the intake below to change it.</span>
                 </>
               ) : (
@@ -653,7 +652,7 @@ function SectionModule(props: {
                   <label className="visually-hidden" htmlFor={`ins-${s.key}`}>Instruction for Claude (optional)</label>
                   <input id={`ins-${s.key}`} className="inline-input" placeholder="Optional: how to change it, e.g. shorter" value={instruction} maxLength={500} onChange={(e) => setInstruction(e.target.value)} />
                   <button className="btn" disabled={!!busy} onClick={async () => { if (await act(`regen-${s.key}`, '/api/section', { ...base, action: 'regenerate', instruction })) setInstruction(''); }}>
-                    <Redo /> {regenerating ? 'Rewriting…' : 'Regenerate this section'}
+                    {regenerating ? <><Spinner /> Claude is rewriting it…</> : <><Redo /> Regenerate this section</>}
                   </button>
                 </>
               )}
@@ -668,13 +667,13 @@ function SectionModule(props: {
   );
 }
 
-function FlagRow({ f, canConfirm, onConfirm }: { f: Flag; canConfirm: boolean; onConfirm: () => void }) {
+function FlagRow({ f, canConfirm, onConfirm, busy, working }: { f: Flag; canConfirm: boolean; onConfirm: () => void; busy: boolean; working: boolean }) {
   const label = f.kind === 'gap' ? 'Gap' : f.kind === 'figure' ? (f.confirmed ? 'Confirmed' : 'Figure') : f.kind === 'stale' ? 'Intake changed' : f.kind === 'source' ? 'Source' : 'Note';
   return (
     <li className={`${isBlocking(f) ? 'blocking' : ''}${f.confirmed ? ' confirmed' : ''}`}>
       <span className="label">{label}</span>
       <span>{f.text}</span>
-      {canConfirm ? <button className="btn" onClick={onConfirm}>It’s correct</button> : <span />}
+      {canConfirm ? <button className="btn" disabled={busy} onClick={onConfirm}>{working ? <><Spinner /> Saving…</> : 'It’s correct'}</button> : <span />}
     </li>
   );
 }
@@ -711,10 +710,20 @@ export function Prose({ body }: { body: string }) {
   );
 }
 
-function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof Intake)[]; editable: boolean; act: (label: string, path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | null> }) {
+function IntakePanel({ p, gaps, editable, busy, act }: { p: ProposalRow; gaps: (keyof Intake)[]; editable: boolean; busy: string | null; act: (label: string, path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | null> }) {
   const [values, setValues] = useState(p.intake);
-  useEffect(() => setValues(p.intake), [p.intake]);
   const changed = (Object.keys(INTAKE_LABELS) as (keyof Intake)[]).filter((k) => values[k] !== p.intake[k]);
+  // A live update (someone else's change, or a client view) must never wipe what is being typed: the fields follow
+  // the saved intake only while nothing here is unsaved. Saving over a newer version is refused by the server anyway.
+  const typing = useRef(false);
+  typing.current = changed.length > 0;
+  const savedKey = JSON.stringify(p.intake);
+  const lastSaved = useRef(savedKey);
+  useEffect(() => {
+    if (savedKey === lastSaved.current) return;
+    lastSaved.current = savedKey;
+    if (!typing.current) setValues(p.intake);
+  }, [savedKey, p.intake]);
   const check = validateIntake(values as unknown as Record<string, unknown>);
   const [removing, setRemoving] = useState<string | null>(null);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
@@ -763,11 +772,11 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
                     <span className="small muted">{d.words.toLocaleString()} words{d.truncated ? ' · cut to fit the limit' : ''}</span>
                     {editable && (removing === d.name ? (
                       <>
-                        <button type="button" className="btn" onClick={async () => { await act('supporting', '/api/intake', { id: p.id, version: p.version, supporting: { action: 'remove', name: d.name } }); setRemoving(null); }}>Remove it</button>
+                        <button type="button" className="btn" disabled={!!busy} onClick={async () => { await act('supporting', '/api/intake', { id: p.id, version: p.version, supporting: { action: 'remove', name: d.name } }); setRemoving(null); }}>{busy === 'supporting' ? <><Spinner /> Removing…</> : 'Remove it'}</button>
                         <button type="button" className="btn quiet" onClick={() => setRemoving(null)}>Keep</button>
                       </>
                     ) : (
-                      <button type="button" className="btn quiet" onClick={() => setRemoving(d.name)}>Remove</button>
+                      <button type="button" className="btn quiet" disabled={!!busy} onClick={() => setRemoving(d.name)}>Remove</button>
                     ))}
                   </li>
                 ))}
@@ -775,9 +784,9 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
             )}
             {editable && (
               <>
-                <label className="btn file-pick">
-                  Add a file
-                  <input type="file" className="visually-hidden" accept={ACCEPT} onChange={(e) => { addFile(e.target.files?.[0]); e.target.value = ''; }} />
+                <label className={`btn file-pick${busy ? ' is-disabled' : ''}`}>
+                  {busy === 'supporting' && !removing ? <><Spinner /> Adding and re-checking…</> : 'Add a file'}
+                  <input type="file" className="visually-hidden" accept={ACCEPT} disabled={!!busy} onChange={(e) => { addFile(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
                 {pickProblem && <span className="err">{pickProblem}</span>}
                 <span className="hint">.txt, .md or text-based .pdf, 3 MB each, up to {MAX_FILES} files. No Claude call: written sections are re-checked against the new material and marked if they may need regenerating.{p.status === 'approved' || p.status === 'in_review' || p.status === 'delivery_failed' ? ' Changing the material takes the proposal back to draft.' : ''}</span>
@@ -788,8 +797,8 @@ function IntakePanel({ p, gaps, editable, act }: { p: ProposalRow; gaps: (keyof 
         </fieldset>
         {editable && (
           <div className="row-actions">
-            <button className="btn primary" disabled={changed.length === 0 || Object.keys(check.errors).length > 0} onClick={() => act('intake', '/api/intake', { id: p.id, version: p.version, intake: values })}>
-              Save intake{changed.length ? ` (${changed.length} change${changed.length > 1 ? 's' : ''})` : ''}
+            <button className="btn primary" disabled={!!busy || changed.length === 0 || Object.keys(check.errors).length > 0} onClick={() => act('intake', '/api/intake', { id: p.id, version: p.version, intake: values })}>
+              {busy === 'intake' ? <><Spinner /> Saving and re-checking…</> : <>Save intake{changed.length ? ` (${changed.length} change${changed.length > 1 ? 's' : ''})` : ''}</>}
             </button>
             <span className="small muted">Timeline and pricing update at once. Written sections are re-checked and marked if they may need regenerating.</span>
           </div>
