@@ -162,7 +162,7 @@ export async function createProposal(ctx: Ctx) {
   const row = (data as { id: string; ref: string; version: number; status: string; duplicate: boolean; conflict: boolean }[])[0];
   // The database refused a second open proposal for this client (also when two tabs pressed Create together).
   if (row.conflict) {
-    throw new AppError(409, 'duplicate', `${row.ref} is already open for ${intake.company_name} (${intake.client_email}).`,
+    throw new AppError(409, 'duplicate', `${row.ref} is already open for ${intake.company_name}, with the same client email.`,
       `Open ${row.ref} to carry on with it, or choose "Create anyway" if this is a separate proposal.`, { existing: { id: row.id, ref: row.ref, status: row.status } });
   }
   if (!row.duplicate) logActivity(row.id, 'create', 'ok', `${row.ref} created for ${intake.company_name}.`);
