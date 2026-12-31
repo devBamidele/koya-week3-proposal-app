@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { SectionRow } from './assemble.js';
 import { AppError, conflict } from './errors.js';
 import type { Flag, Intake, SectionKey, Status, SupportingDoc } from './types.js';
+import { appLog, logActivity } from './applog.js';
 
 let client: SupabaseClient | null = null;
 export function db(): SupabaseClient {
@@ -132,6 +133,7 @@ export async function saveProposal(
     }
     throw dbError(step, error);
   }
+  if (event) logActivity(id, event.step ?? step, event.outcome ?? 'ok', event.message);
   return data as number;
 }
 
@@ -144,9 +146,12 @@ export async function logEvent(e: EventInput, faultHeader = ''): Promise<boolean
     if (process.env.ALLOW_FAULTS === '1' && faultHeader.split(',').includes('log')) throw new Error('Injected log failure (test)');
     const { error } = await withRetry(() => db().from('events').insert({ ...e, detail: e.detail ?? {} }));
     if (error) throw new Error(error.message);
+    logActivity(e.proposal_id, e.step, e.outcome, e.message);
     return true;
   } catch (err) {
     console.error('[log-write-failed]', e.step, e.outcome, e.message, String(err));
+    logActivity(e.proposal_id, e.step, e.outcome, e.message);
+    appLog('error', 'log-write', { step: e.step, reason: String(err).slice(0, 200) });
     return false;
   }
 }

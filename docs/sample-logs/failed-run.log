@@ -1,0 +1,25 @@
+2026-12-31T14:50:00.510Z INFO  start     api=http://localhost:3001
+2026-12-31T14:50:02.281Z INFO  request   method=GET route=/api/health status=200 ms=929
+2026-12-31T14:50:04.847Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=create outcome=ok message="KT-0024 created for Sample Log: Failed Run Ltd."
+2026-12-31T14:50:04.848Z INFO  request   method=POST route=/api/proposals status=200 ms=1008
+2026-12-31T14:50:18.979Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=generate outcome=ok message="Draft written by claude-sonnet-5-6 in 11.9 s. 3 items to resolve before submitting."
+2026-12-31T14:50:18.980Z INFO  request   method=POST route=/api/generate status=200 ms=13831
+2026-12-31T14:50:21.111Z WARN  refused   route=/api/transition status=422 step=submit proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 message="KT-0024 can't go for approval yet." next="Introduction: 1 item to resolve. Proposed solution: 2 items to resolve."
+2026-12-31T14:50:21.340Z WARN  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=submit outcome=blocked message="KT-0024 can't go for approval yet."
+2026-12-31T14:50:21.341Z WARN  request   method=POST route=/api/transition status=422 ms=1158
+2026-12-31T14:50:22.953Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=confirm outcome=ok message="Sam Okafor confirmed \"12\" in Introduction."
+2026-12-31T14:50:22.954Z INFO  request   method=POST route=/api/section status=200 ms=1048
+2026-12-31T14:50:24.491Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=confirm outcome=ok message="Sam Okafor confirmed \"48 hours\" in Proposed solution."
+2026-12-31T14:50:24.492Z INFO  request   method=POST route=/api/section status=200 ms=1299
+2026-12-31T14:50:25.992Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=confirm outcome=ok message="Sam Okafor confirmed \"2 hours\" in Proposed solution."
+2026-12-31T14:50:25.993Z INFO  request   method=POST route=/api/section status=200 ms=1174
+2026-12-31T14:50:27.312Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=submit outcome=ok message="Sam Okafor sent KT-0024 for approval."
+2026-12-31T14:50:27.836Z WARN  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=notify outcome=blocked message="Notification \"KT-0024 is waiting for your approval\": Not emailed: Jo Adeyemi, because a test address can't receive email. They see it in the app straight away."
+2026-12-31T14:50:27.837Z INFO  request   method=POST route=/api/transition status=200 ms=1629
+2026-12-31T14:50:28.969Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=approve outcome=ok message="Jo Adeyemi approved KT-0024."
+2026-12-31T14:50:30.038Z INFO  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=pdf outcome=ok message="PDF created (29 KB) from the approved text."
+2026-12-31T14:50:30.485Z WARN  activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=notify outcome=blocked message="Notification \"KT-0024 is approved and ready to send\": Not emailed: Sam Okafor, because a test address can't receive email. They see it in the app straight away."
+2026-12-31T14:50:30.486Z INFO  request   method=POST route=/api/transition status=200 ms=2453
+2026-12-31T14:50:32.847Z ERROR activity  proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 step=send outcome=failed message="The email service refused the message: Invalid `to` field. Please use our testing email address instead of domains like `example.com`. See our documentation for more information."
+2026-12-31T14:50:32.848Z ERROR refused   route=/api/send status=502 step=send proposal=56cb657e-1450-4c4d-8aa8-0790927006f6 message="The email service refused the message: Invalid `to` field. Please use our testing email address instead of domains like `example.com`. See our documentation for more information." next="Check the client email address on the intake, then send again. The client has not been emailed."
+2026-12-31T14:50:32.849Z ERROR request   method=POST route=/api/send status=502 ms=2137

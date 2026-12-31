@@ -1,0 +1,17 @@
+2026-12-31T14:50:58.642Z INFO  start     api=http://localhost:3001
+2026-12-31T14:51:00.503Z INFO  request   method=GET route=/api/health status=200 ms=1014
+2026-12-31T14:51:02.810Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=create outcome=ok message="KT-0025 created for Sample Log: Normal Run Ltd."
+2026-12-31T14:51:02.811Z INFO  request   method=POST route=/api/proposals status=200 ms=937
+2026-12-31T14:51:17.275Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=generate outcome=ok message="Draft written by claude-sonnet-5-6 in 12.4 s. No blocking issues found."
+2026-12-31T14:51:17.277Z INFO  request   method=POST route=/api/generate status=200 ms=14227
+2026-12-31T14:51:19.023Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=submit outcome=ok message="Sam Okafor sent KT-0025 for approval."
+2026-12-31T14:51:19.654Z WARN  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=notify outcome=blocked message="Notification \"KT-0025 is waiting for your approval\": Not emailed: Jo Adeyemi, because a test address can't receive email. They see it in the app straight away."
+2026-12-31T14:51:19.655Z INFO  request   method=POST route=/api/transition status=200 ms=1641
+2026-12-31T14:51:20.660Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=approve outcome=ok message="Jo Adeyemi approved KT-0025."
+2026-12-31T14:51:21.845Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=pdf outcome=ok message="PDF created (28 KB) from the approved text."
+2026-12-31T14:51:22.236Z WARN  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=notify outcome=blocked message="Notification \"KT-0025 is approved and ready to send\": Not emailed: Sam Okafor, because a test address can't receive email. They see it in the app straight away."
+2026-12-31T14:51:22.237Z INFO  request   method=POST route=/api/transition status=200 ms=2378
+2026-12-31T14:51:25.475Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=send outcome=ok message="KT-0025: emailed to Amara Lewis."
+2026-12-31T14:51:25.476Z INFO  request   method=POST route=/api/send status=200 ms=3033
+2026-12-31T14:51:26.568Z INFO  activity  proposal=5ec76889-da7d-42e7-b91c-0c5a6c5fe61e step=send outcome=reused message="KT-0025 was already sent: no second email."
+2026-12-31T14:51:26.569Z INFO  request   method=POST route=/api/send status=200 ms=889

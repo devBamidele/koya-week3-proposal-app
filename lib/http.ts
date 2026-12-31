@@ -4,6 +4,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, isTransient, logEvent } from './db.js';
 import { AppError, redactEmails } from './errors.js';
 import type { Role } from './types.js';
+import { appLog } from './applog.js';
 
 export interface User {
   id: string;
@@ -95,6 +96,7 @@ export function handler(methods: string[], fn: Handler, opts: { auth?: boolean }
       e.message = redactEmails(e.message);
       e.action = redactEmails(e.action);
       if (e.detail) e.detail = JSON.parse(redactEmails(JSON.stringify(e.detail)));
+      appLog(e.status >= 500 ? 'error' : 'warn', 'refused', { route: req.url?.split('?')[0], status: e.status, step: e.step, proposal: ctx.proposalId, message: e.message, next: e.action });
       let logged: boolean | null = null;
       // 401/403/404/409 are not failures of the proposal; everything else is logged against it.
       if (ctx.proposalId && !e.detail?.logged && ![401, 403, 404, 409].includes(e.status)) {

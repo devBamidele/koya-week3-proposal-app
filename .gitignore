@@ -20,3 +20,6 @@ dist/
 
 # Local test output (may contain real test emails)
 test/out/
+
+# Local log file written by npm run dev:api
+logs/

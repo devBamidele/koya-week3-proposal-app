@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { appLog } from '../lib/applog.js';
 
 for (const line of readFileSync('.env.local', 'utf8').split('\n')) {
   const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
@@ -33,7 +34,9 @@ createServer(async (req, res) => {
     await mod.default(vreq, vres);
   } catch (e) {
     console.error(`[api/${name}] crashed:`, e);
+    appLog('error', 'crash', { route: `/api/${name}`, reason: String(e).slice(0, 300) });
     if (!res.headersSent) { res.statusCode = 500; res.end('{"error":{"message":"Server crashed"}}'); }
   }
   console.log(`${req.method} /api/${name} -> ${res.statusCode} (${Date.now() - started} ms)`);
-}).listen(3001, () => console.log('API on http://localhost:3001'));
+  appLog(res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info', 'request', { method: req.method, route: `/api/${name}`, status: res.statusCode, ms: Date.now() - started });
+}).listen(3001, () => { console.log('API on http://localhost:3001 (log file: logs/app.log)'); appLog('info', 'start', { api: 'http://localhost:3001' }); });

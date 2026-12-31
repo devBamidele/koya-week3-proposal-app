@@ -36,6 +36,7 @@ import { renderPdf } from './pdf.js';
 import { fullUserMessage, FullDraftSchema, PROMPT_VERSION, SECTION_SCHEMAS, sectionUserMessage } from './prompt.js';
 import { addDocument, buildSupporting, joinSupporting, removeDocument, type UploadedFile } from './supporting.js';
 import { INTAKE_LABELS, SECTION_TITLES, type ClaudeSectionKey, type Intake, type SectionKey, type Status } from './types.js';
+import { logActivity } from './applog.js';
 
 /** Claude calls per person per rolling hour. A busy salesperson drafts a handful of proposals a day; 20 leaves room for regenerations and stops a runaway loop or a stolen login from draining the API budget. */
 export const CLAUDE_CALLS_PER_HOUR = 20;
@@ -164,6 +165,7 @@ export async function createProposal(ctx: Ctx) {
     throw new AppError(409, 'duplicate', `${row.ref} is already open for ${intake.company_name} (${intake.client_email}).`,
       `Open ${row.ref} to carry on with it, or choose "Create anyway" if this is a separate proposal.`, { existing: { id: row.id, ref: row.ref, status: row.status } });
   }
+  if (!row.duplicate) logActivity(row.id, 'create', 'ok', `${row.ref} created for ${intake.company_name}.`);
   // duplicate: this exact submission was already saved (double-click or retry), so the first proposal is returned.
   return { id: row.id, ref: row.ref, version: row.version, gaps, warnings, truncated: cut, alreadyCreated: row.duplicate };
 }
@@ -557,7 +559,10 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   ctx.proposalId = id;
   const { p, sections } = await loadProposal(id);
   requireOwner(ctx, p, 'send');
-  if (p.status === 'sent') return { version: p.version, alreadySent: true };
+  if (p.status === 'sent') {
+    logActivity(id, 'send', 'reused', `${p.ref} was already sent: no second email.`);
+    return { version: p.version, alreadySent: true };
+  }
   // The page must show what is being sent. Checked before anything leaves, never after.
   if (p.version !== version) throw conflict('send');
   if (p.status !== 'approved' && p.status !== 'delivery_failed') throw new AppError(422, 'send', `${p.ref} has not been approved, so it cannot be sent.`, 'Send it for approval first.');
@@ -569,6 +574,7 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
   // The claim also fixes the link token and idempotency key, so every retry sends the identical email.
   const delivery = await claimDelivery(p, hash);
   if (delivery.alreadySent) {
+    logActivity(id, 'send', 'reused', `${p.ref} was already sent: no second email.`);
     return { version: p.version, alreadySent: true };
   }
 
@@ -616,6 +622,7 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
     throw new AppError(500, 'send', `The email WAS sent (email id ${providerId}), but the app could not record it.`,
       'Press Send again in a few minutes. It repeats the identical request, so the client will not get a second copy; it only completes the record.', { provider_id: providerId });
   }
+  logActivity(id, 'send', 'ok', `${p.ref}: emailed to ${p.intake.client_name}.${versionNote}`);
   return { version: newVersion as number, alreadySent: false };
 }
 
@@ -677,6 +684,7 @@ export async function revokeLink(ctx: Ctx, id: string, version: number) {
     if (error.message?.includes('version_conflict')) throw conflict('revoke_link');
     throw dbError('revoke_link', error);
   }
+  logActivity(id, 'revoke_link', 'ok', `${p.ref}: client link withdrawn.`);
   return { version: data as number };
 }
 
