@@ -1,15 +1,10 @@
--- Run after 005_revisions.sql. Added 31 Dec: live updates and in-app notifications.
+-- Added 31 Dec, then withdrawn the same day: live updates through Supabase's live feed.
 --
--- Every change to a proposal writes one row to events. Publishing that table on Supabase's live feed lets each
--- open page hear about a change within a second or two (Jo approves on her phone; Sam's laptop updates and says so).
--- The feed obeys the same row-level security as a normal read: only signed-in team members receive rows, and the
--- client's page (no sign-in) receives nothing. Pages also re-check every 30 s, in case the live connection drops.
-do $$
-begin
-  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    create publication supabase_realtime;
-  end if;
-  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'events') then
-    alter publication supabase_realtime add table public.events;
-  end if;
-end $$;
+-- The first version published the events table on the supabase_realtime publication. A live check with a client
+-- that was NOT signed in still received new log rows (which include client names and email addresses), although
+-- the table's row-level security and grants allow team members only. The table was removed from the publication
+-- within minutes. Only test data (KT-0019) was written while it was published.
+--
+-- Live updates now use ordinary signed-in reads instead: each open page asks for log rows newer than the last one
+-- it saw, every few seconds, under the same row-level security as every other read. Nothing is published.
+alter publication supabase_realtime drop table if exists public.events;
