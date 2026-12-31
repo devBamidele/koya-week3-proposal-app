@@ -28,6 +28,9 @@ export function TopBar({ me }: { me: Profile }) {
         </span>
         <button className="btn quiet" onClick={() => supabase?.auth.signOut()}>Sign out</button>
       </div>
+      <p className="who-line small">
+        Signed in as {me.full_name} <span className="muted">· {me.role === 'sales' ? 'Salesperson' : 'Approver'}</span>
+      </p>
     </header>
   );
 }

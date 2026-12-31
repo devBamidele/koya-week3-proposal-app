@@ -187,6 +187,10 @@ select {
   border-bottom-color: var(--ink);
 }
 
+.topbar .who-line {
+  display: none;
+}
+
 .topbar .who {
   margin-left: auto;
   display: flex;
@@ -1414,6 +1418,13 @@ textarea::placeholder,
     gap: 1rem;
     min-height: 3.5rem;
     margin-bottom: 1.75rem;
+    flex-wrap: wrap;
+  }
+
+  .topbar .who-line {
+    display: block;
+    flex-basis: 100%;
+    margin: -0.5rem 0 0.6rem;
   }
 
   .topbar .mark-sub,
