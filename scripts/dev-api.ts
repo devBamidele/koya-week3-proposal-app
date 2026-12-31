@@ -7,6 +7,14 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { appLog } from '../lib/applog.js';
 
+// Supabase's library fails on Node 20 ("no native WebSocket"), which would show every request as
+// "the sign-in service could not be reached". Stop at the start with the real reason instead.
+const nodeMajor = Number(process.versions.node.split('.')[0]);
+if (nodeMajor < 22) {
+  console.error(`Node 22 or newer is needed (you have ${process.versions.node}). Run \`nvm use\` (or \`nvm install\`), then start again.`);
+  process.exit(1);
+}
+
 for (const line of readFileSync('.env.local', 'utf8').split('\n')) {
   const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
   if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim().replace(/^["']|["']$/g, '');

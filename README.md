@@ -69,6 +69,8 @@ npm run dev       # the app on http://localhost:3000
 
 Open http://localhost:3000. Sign in as the salesperson in one window and the approver in a private window.
 
+If `npm run dev:api` stops with "Node 22 or newer is needed", run `nvm use` in that terminal (it reads `.nvmrc`) and start it again.
+
 **A normal run:** New proposal → fill the form (or paste `docs/submission/sample-input/brightwater-intake.txt` and attach `brightwater-call-notes.txt`) → Draft with Claude → confirm or fix any open items → Send for approval. As the approver: open the PDF → Approve. As the salesperson: Send to client, using `delivered@resend.dev` as the client email.
 
 **A failed run:** use a client email such as `someone@example.com`. Resend refuses it, and the app says "The client has not been emailed" with the next step.
