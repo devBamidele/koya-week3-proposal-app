@@ -564,8 +564,10 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
 
   const link = `${appUrl.replace(/\/$/, '')}/p/${delivery.token}`;
   const previous = p.revision > 1 ? await lastSentVersion(p.id) : null;
+  // A new recipient never had the earlier link (and it is cut when this one is recorded), so don't mention it.
+  const sameRecipient = !previous || previous.to_email.trim().toLowerCase() === p.intake.client_email.trim().toLowerCase();
   // The date comes from when this delivery was first claimed, so a retry builds the identical email.
-  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined, linkValidUntil(delivery.createdAt), previous?.sent_at);
+  const mail = clientEmail(p.intake, link, p.ref, p.approved_at ?? undefined, linkValidUntil(delivery.createdAt), previous?.sent_at, sameRecipient);
   const { data: owner } = await db().from('profiles').select('email').eq('user_id', p.owner_id).maybeSingle();
   const idempotencyKey = deliveryKey(p.id, hash, delivery.sendKey, p.revision);
   let providerId: string;
@@ -593,7 +595,8 @@ export async function send(ctx: Ctx, id: string, version: number, appUrl: string
     intake: p.intake, supporting: p.supporting, generation_hash: p.generation_hash, approved_by: p.approved_by, approved_at: p.approved_at, pdf_path: p.pdf_path,
     sections: sections.map((s) => ({ key: s.key, position: s.position, body: s.body, origin: s.origin, flags: s.flags, sources_used: s.sources_used })),
   };
-  const versionNote = p.revision > 1 ? ` Version ${p.revision}: every link the client already has now shows it.` : '';
+  // mark_sent adds what happened to the earlier links (all now show this version, or all cut for a new recipient).
+  const versionNote = p.revision > 1 ? ` Version ${p.revision}.` : '';
   const { data: newVersion, error: mErr } = await withRetry(() => db().rpc('mark_sent', {
     p_delivery_id: delivery.id, p_proposal_id: id, p_approved_hash: hash, p_provider_id: providerId, p_token_hash: tokenHash, p_revision: p.revision, p_snapshot: snapshot,
     p_event: { actor_id: ctx.user.id, message: `Emailed to ${p.intake.client_name} (${p.intake.client_email}).${versionNote}`, detail: { provider_id: providerId, attempt: delivery.attempt, send_key: delivery.sendKey } },
@@ -707,6 +710,7 @@ export async function revise(ctx: Ctx, id: string, version: number) {
   if (!sent) throw new AppError(422, 'revise', `${p.ref} has no record of what was sent, so it can't be revised safely.`, 'Create a new proposal for this client instead.');
   const next = p.revision + 1;
   try {
+    // (A clash here is usually this person's own second click: see the catch.)
     const newVersion = await saveProposal(id, version, { status: 'draft', revision: next, approved_hash: null, approved_by: null, approved_at: null, pdf_path: null, review_note: null }, [], {
       actor_id: ctx.user.id, step: 'revise', outcome: 'ok',
       message: `${ctx.user.full_name} started version ${next} of ${p.ref}. The client still sees version ${sent.revision} until version ${next} is sent.`,
@@ -714,6 +718,11 @@ export async function revise(ctx: Ctx, id: string, version: number) {
     }, 'revise');
     return { version: newVersion, revision: next, unchanged: false };
   } catch (err) {
+    // Two clicks at the same moment: the other one already started this version, so there is nothing more to do.
+    if (err instanceof AppError && err.status === 409) {
+      const { p: now } = await loadProposal(id);
+      if (now.status !== 'sent' && now.revision === next) return { version: now.version, revision: next, unchanged: true };
+    }
     // The one-open-proposal-per-client rule: a separate draft for this client already exists.
     if (err instanceof AppError && String(err.detail?.db ?? '').includes('proposals_one_open_per_client')) {
       throw new AppError(409, 'revise', `Another open proposal for ${p.intake.company_name} already exists, so ${p.ref} can't be reopened.`, 'Finish or send that proposal first, or make your changes there.');

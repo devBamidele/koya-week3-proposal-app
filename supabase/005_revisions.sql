@@ -178,6 +178,8 @@ begin
   v_msg := p_event->>'message';
   if v_cut > 0 then
     v_msg := v_msg || ' The client email changed, so ' || v_cut || ' earlier link' || case when v_cut = 1 then ' was' else 's were' end || ' withdrawn.';
+  elsif p_revision > 1 then
+    v_msg := v_msg || ' Every link the client already has now shows it.';
   end if;
   insert into events (proposal_id, actor_id, step, outcome, message, action, detail)
   values (p_proposal_id, (p_event->>'actor_id')::uuid, 'send', 'ok', v_msg, null,

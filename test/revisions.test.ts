@@ -116,6 +116,18 @@ describe('Revise', () => {
     expect(r.unchanged).toBe(true);
     expect(state.saved).toHaveLength(0);
   });
+  it('two clicks at the same moment: the one that loses the race reports "nothing to do", not a clash', async () => {
+    const { AppError: E } = await import('../lib/errors');
+    state.saveError = new E(409, 'revise', 'Someone else changed this proposal while you were working on it.', '');
+    const realLoad = state.proposal;
+    // The other click has already saved version 2 by the time this one reloads.
+    const r = await (async () => {
+      const promise = wf.revise(sam, 'p1', 7);
+      state.proposal = { ...realLoad!, status: 'draft', revision: 2, version: 8 };
+      return promise;
+    })();
+    expect(r).toMatchObject({ unchanged: true, revision: 2 });
+  });
   it('a proposal that was never sent is not "revised": it is edited directly', async () => {
     state.proposal = { ...state.proposal!, status: 'draft' };
     await expect(wf.revise(sam, 'p1', 7)).rejects.toMatchObject({ status: 422 });
@@ -205,5 +217,9 @@ describe('sending a revision', () => {
     expect(m.subject).toBe('Updated proposal for Brightline (KT-0015)');
     expect(m.text).toMatch(/replaces the one we sent on 30 December 2026/);
     expect(clientEmail(intake as never, 'https://app/p/x', 'KT-0015').subject).toBe('Proposal for Brightline (KT-0015)');
+    // A new recipient never had the earlier link, so the email doesn't mention it.
+    const toNew = clientEmail(intake as never, 'https://app/p/x', 'KT-0015', undefined, undefined, '2026-12-30T10:00:00Z', false);
+    expect(toNew.text).toMatch(/first sent on 30 December 2026/);
+    expect(toNew.text).not.toMatch(/earlier link/);
   });
 });

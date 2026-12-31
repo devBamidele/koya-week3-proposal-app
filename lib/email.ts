@@ -17,9 +17,11 @@ const SERIF = "Newsreader,Georgia,'Times New Roman',serif";
 export const clientDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** `replaces`: when this is a revised version, the date the version it replaces was sent. */
-export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string, validUntil?: string, replaces?: string) {
+export function clientEmail(intake: Intake, link: string, ref: string, approvedAt?: string, validUntil?: string, replaces?: string, sameRecipient = true) {
   const subject = `${replaces ? 'Updated proposal' : 'Proposal'} for ${intake.company_name} (${ref})`;
-  const updateLine = replaces ? `This is an updated version of your proposal. It replaces the one we sent on ${clientDate(replaces)}, and the earlier link now shows this version too.` : '';
+  const updateLine = !replaces ? ''
+    : sameRecipient ? `This is an updated version of your proposal. It replaces the one we sent on ${clientDate(replaces)}, and the earlier link now shows this version too.`
+    : `This is an updated version of the proposal first sent on ${clientDate(replaces)}.`;
   const price = intake.estimated_pricing.replace(/\s+/g, ' ').trim();
   const time = intake.proposed_timeline.replace(/\s+/g, ' ').trim();
   const { lead, rest } = splitPrice(price);
