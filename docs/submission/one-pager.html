@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Koya Talent proposal app: one-pager</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 8.8pt; line-height: 1.28; color: #1d1d1f; margin: 0; }
+  h1 { font-size: 15pt; margin: 0 0 1mm; letter-spacing: -0.01em; }
+  h2 { font-size: 10.5pt; margin: 3.2mm 0 1.2mm; padding-bottom: 0.6mm; border-bottom: 0.4pt solid #c8c8cc; }
+  p { margin: 0 0 1.6mm; }
+  ul, ol { margin: 0 0 1.6mm; padding-left: 5mm; }
+  li { margin: 0 0 0.6mm; }
+  .byline { color: #6e6e73; font-size: 8.6pt; margin-bottom: 2mm; }
+  .lead { font-size: 9.8pt; }
+  a { color: #0b57d0; text-decoration: underline; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 1.6mm; font-size: 8.3pt; line-height: 1.26; }
+  th, td { text-align: left; vertical-align: top; padding: 0.9mm 1.6mm; border-bottom: 0.4pt solid #dcdce0; }
+  th { background: #f2f2f4; font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  .t-thr td:nth-child(2) { white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+</style>
+</head>
+<body>
+<h1>Koya Talent proposal app: one-pager</h1>
+<div class="byline">Last updated 31 December 2026 · Bamidele Ajewole</div>
+
+<p class="lead">The app turns a salesperson’s call notes into a checked, approved proposal and emails the client a private link. It serves Koya Talent’s sales team, approvers and clients, and replaces hand-written proposals that were slow and could quote a price nobody agreed.</p>
+<p><strong>Owner:</strong> Bamidele Ajewole · <strong>Links:</strong> <a href="https://koya-week3-proposal-app.vercel.app">Live app</a> (sign-ins shared privately) · <a href="https://github.com/devBamidele/koya-week3-proposal-app">Code</a> · <a href="https://koya-week3-proposal-app.vercel.app/api/health">Health check</a></p>
+
+<div class="two">
+<div>
+<h2>Success criteria</h2>
+<ul>
+  <li>A first draft in under 20 s (measured: median 8 s, slowest 12 s, 32 runs).</li>
+  <li>Claude never writes the price or timeline: code copies them from the intake. Any other figure not found in the inputs blocks approval.</li>
+  <li>Sent only after someone other than the author approves the exact text, and never twice.</li>
+  <li>Every failure is logged with a next step, and an outside check emails an alert.</li>
+</ul>
+</div>
+<div>
+<h2>How it works</h2>
+<ol>
+  <li><strong>Intake:</strong> blank fields become gaps. Scans and duplicate open proposals are refused before Claude runs.</li>
+  <li><strong>Draft:</strong> Claude Sonnet 5.6 writes the approach. Code copies the commitments and checks every figure.</li>
+  <li><strong>Approve:</strong> gaps and unchecked figures block approval. Any later change cancels it.</li>
+  <li><strong>Send:</strong> one email with a 90-day link. A failed send says whether the client was emailed, and a retry can’t send a copy. A later change is a new version, re-approved before the client sees it.</li>
+  <li><strong>Watch:</strong> a daily check repairs stuck work, and the outside check alerts when health is red.</li>
+</ol>
+</div>
+</div>
+
+<p><strong>To use it:</strong> the salesperson presses New proposal → Draft with Claude → clears the open items → Send for approval. The approver reads the PDF and presses Approve or Request changes. Then the salesperson presses Send to client. A pop-up tells whoever acts next, and open pages update by themselves within a few seconds.</p>
+<p><strong>For reviewers:</strong> use two windows, Sam (sales) and Jo (approver); sign-ins are shared privately. Use your own address as the client email to receive the email, sent from <code>proposals@pikkolo.co</code>.</p>
+<p><strong>Key terms:</strong> a <em>gap</em> is a missing detail, shown as “to be confirmed”, and it blocks approval. The <em>figure check</em> means each number Claude writes must appear in the inputs, in the same currency or unit. The <em>approval fingerprint</em> is a code for the approved text and recipient: any change cancels the approval.</p>
+
+<h2>Thresholds and why</h2>
+<table class="t-thr">
+<thead><tr><th>Threshold</th><th>Value</th><th>Why this value, and what happens at the edge</th></tr></thead>
+<tbody>
+<tr><td>Claude actions</td><td>20 per person per hour</td><td>A proposal with a few regenerations uses about 5. Twenty covers a busy hour and caps a runaway at about $0.35; the 21st is refused.</td></tr>
+<tr><td>Claude time budget</td><td>100 s, all retries included</td><td>Vercel stops a function at 120 s, so the app gives up first and logs why. The slowest real draft took 16 s.</td></tr>
+<tr><td>Supporting material</td><td>5 files, 3 MB per upload,<br>40,000 characters in total</td><td>Keeps requests under Vercel’s 4.5 MB limit and the prompt near 10,000 tokens. Text past it is marked “cut”.</td></tr>
+<tr><td>Scan check</td><td>under 15 words per PDF page</td><td>A real text page has hundreds of words, and a scan has close to none. A refused scan is never sent to Claude.</td></tr>
+<tr><td>Stuck send</td><td>10 minutes</td><td>The email call gives up after 20 s, so a send still running after 10 minutes has crashed. The daily check marks it Send failed.</td></tr>
+<tr><td>Safe resend</td><td>24 hours</td><td>Resend remembers a send for 24 hours. Within that window a retry can’t send a second copy; after it, the page says to check Resend first.</td></tr>
+<tr><td>Client link</td><td>90 days</td><td>A quote shouldn’t stay live while prices change. After that the client is asked to contact the salesperson.</td></tr>
+</tbody>
+</table>
+
+<h2>If something goes wrong</h2>
+<table>
+<thead><tr><th>You see</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>An open item on a section</td><td>Fix the intake or regenerate that section. Confirm a figure only if it’s really agreed.</td></tr>
+<tr><td>“Send failed: the client has not been emailed”</td><td>Correct the client email, get the proposal re-approved, then send again.</td></tr>
+<tr><td>“Send failed: may have been sent”</td><td>Send again within 24 hours: no second copy goes out. After that, check Resend first.</td></tr>
+<tr><td>The client asks for a change after sending</td><td>Press Revise and get it re-approved. Their link then shows the new version.</td></tr>
+<tr><td>A health alert email</td><td>Open the health page. It names the stuck proposal or the part that is down.</td></tr>
+</tbody>
+</table>
+
+<p><strong>Known limits:</strong> the demo sends from a borrowed domain, not Koya Talent’s own. Non-Latin letters print as “?” in the PDF. The outside check runs every 4–8 h.</p>
+</body>
+</html>

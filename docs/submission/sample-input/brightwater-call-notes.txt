@@ -1,0 +1,12 @@
+Discovery call notes, Brightwater Dental Group, 22 Dec.
+
+Amara Lewis (operations manager) joined, with Dan Okoro from reception at the Bristol practice.
+They run 9 practices across Bristol and Bath. Each practice books appointments in Dentally.
+Patients who miss appointments are the big cost: about 1 in 12 appointments is a no-show, mostly hygiene visits.
+Reminders today are a text sent by hand from reception the day before, when someone remembers.
+Reception teams use shared desktops at the front desk; practice managers check reports on their phones.
+They want reminders to go out 48 hours and 2 hours before each appointment, with a reply option to confirm or cancel.
+Cancelled slots should be offered to patients on the waiting list, which is currently a paper list at each practice.
+Pilot practices: Clifton, Redland and Bath city centre. Amara is the sponsor; the finance director, Ruth Ellis, signs off budget.
+Patient data must stay in the UK. Dentally has an API they already use for their online booking page.
+Out of scope for now: payments and treatment plans.

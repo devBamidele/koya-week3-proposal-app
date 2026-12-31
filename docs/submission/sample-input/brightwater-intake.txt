@@ -1,0 +1,27 @@
+Brightwater Dental Group: intake to paste for the video demo (test client, example.com address)
+
+Client name: Amara Lewis
+Client email: amara.lewis@example.com
+Company name: Brightwater Dental Group
+Date of call: 2026-12-22
+Salesperson: Sam Okafor
+
+Summary of client's needs:
+Brightwater runs 9 dental practices. Missed appointments are costly, and reminders are sent by hand from reception when someone remembers.
+
+Project scope:
+Automatic appointment reminders by text, with confirm or cancel replies, and a digital waiting list that offers cancelled slots to waiting patients. Pilot in 3 practices, then roll out.
+
+Goals and objectives:
+Halve the no-show rate in the pilot practices, free reception from manual reminders, and refill cancelled slots the same day.
+
+Recommended services or deliverables:
+Discovery, reminder and waiting-list service connected to their booking system, staff training, rollout support.
+
+Proposed timeline:
+8 weeks from kick-off on 18 January 2027: 2 weeks discovery, 4 weeks build and pilot, 2 weeks rollout to all practices.
+
+Estimated pricing:
+£24,000 fixed fee, 40% on signature, 30% after the pilot and 30% on rollout.
+
+Supporting file: brightwater-call-notes.txt (same folder)

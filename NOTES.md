@@ -166,7 +166,7 @@ Page: https://app.notion.com/p/4442e94250608025a768de99f9fce8b7 · Submission fo
 **Supporting material and prompt safety**
 - Wrapped in `<supporting_document>` tags and labelled as data.
 - A document can't close its own tag (the tag text is stripped).
-- The prompt forbids using another client's name or price, and the figure check enforces it in code.
+- The prompt forbids using another client's name or price. The figure check enforces the price part in code; names are not checked in code (the approver is the check there).
 
 **Security**
 - **Keys:** server only. The browser bundle was scanned: no server code or key names.
@@ -328,3 +328,23 @@ Next, in order:
 3. One-pager (PDF/DOC), reflection, video outline.
 4. Search all docs for `_HERE`, `TODO`, `PASTE_`; open the link in a private window and on a phone.
 Decided (user, 28 Dec): don't rebuild the old-design PDFs for KT-0002 to KT-0009; use fresh proposals in the demo and video. Known limitation: a PDF is built once at approval, so a redesign doesn't change PDFs already sent (that's deliberate: the client keeps the exact document they received).
+
+## Live drills after the grader-style review (30 Dec)
+- **Send fixes (eec9cf1), KT-0001, production:** client email `priya@example.com` → Resend 422, classified as a definite refusal ("not emailed"), key moved 1→2, link token kept. Email changed to the owner's Gmail → approval voided (logged) → re-approved → one send, one email, link opened 12 s later. Double click on Send: one "Emailed to" log row, one email.
+- **Ranges (eec9cf1), KT-0001:** "£15,000 – £20,000 fixed fee…" shown in full on the page and in the PDF; Pricing and Timeline have no Edit button.
+- **Stuck-send alarm (2175ed6), KT-0010, production:** planted a delivery left "sending" 15 min ago, ran the daily check by hand with the cron secret → 1 interrupted send marked, KT-0010 → Send failed with "Send again within 24 hours…", key and link kept; sweep logged as `blocked`; `/api/health` → `ok:false, dailyCheck: "found stuck work that needs a person"`; Uptime workflow started by hand → **failed run** (run 52725233925), which is what triggers GitHub's email. Daily check re-run → health green again.
+
+## Revisions, live updates and notifications (31 Dec)
+
+**Gap found in the walkthrough:** a sent proposal was locked with no way forward. Withdrawing the link didn't unlock it, so a client's "can you do £16k?" meant retyping a new proposal.
+
+**Built:** Revise. A sent proposal is never edited in place. Revise starts version N+1 as a draft; the client keeps seeing the sent version until the revision is approved and sent; then every link they hold shows it. Each sent version is frozen with its own PDF. A new client email cuts the earlier links. Discard returns to the sent version, and is refused once a send of the revision was attempted.
+
+**Live check on KT-0019** (test inbox): double send = one email; edit of a sent proposal refused with the Revise hint; Jo can't revise; the v1 link showed £9,500 while v2 was drafted and £8,750 after v2 was sent; discard v3 returned to v2; changing the email in v3 cut 3 links (old link: "withdrawn"); a double click on Revise does nothing the second time.
+
+**Live updates:** first built on Supabase's push feed. My check included a connection that wasn't signed in, and it received 7 log rows even though the table's rules say team only. Withdrawn the same day (publication on for about 10 minutes; only KT-0019 test rows written). Replaced with signed-in reads every 4 s while the tab is visible. Re-check: Jo's tab saw Sam's submit after 2.4 s, Sam's tab saw Jo's approval after 3.3 s, and a signed-out read got "permission denied", 0 rows.
+
+**Notifications:** pop-ups for whoever acts next (approver on submit; owner on approve, changes asked, client opened, failures), click to open, plus optional desktop alerts. Best-effort emails too; test addresses are skipped and logged ("Not emailed: … test address"). Not checked in a browser by me: pop-up and spinner visuals (checked by the owner).
+
+**Video data:** KT-0020 Brightwater (approved, not sent, example.com address: sending it is the live refusal), KT-0021 Northgate (gaps block approval), KT-0022 Lakeside (waiting for Jo), KT-0019 (four versions), KT-0010 (stuck-send drill).
+

@@ -12,3 +12,14 @@
 | claude-haiku-5-5 | medium | 8/8 | 8/8 | 0 | 0 | 0 | 0 | 1.0 | 12.6 s | 2797 | $0.0016 |
 
 *Clean run: no invented figures, no leaks from the trap document, within the length rules, and no gap markers when the intake was complete.
+
+## Follow-up: Sonnet 5.6 at medium vs high effort (31 Dec 2026)
+
+Same 4 inputs, same scoring, 2 repeats each, medium re-run alongside high: 16 calls, $0.40. Raw results kept outside the repo.
+
+| Effort | Clean runs | Supporting facts used (of 4) | Warned about the trap | Median time | Cost per draft |
+|---|---|---|---|---|---|
+| medium | 8/8 | 4.0 | 2/2 | 8.7 s | $0.0180 |
+| high | 8/8 | 3.5 | 2/2 | 15.1 s | $0.0319 |
+
+High effort roughly doubles the thinking tokens (median output 2,283 vs 1,194) with no gain in quality, and its slowest drafts (24 s on the supporting-material input) would miss the 20 s target. Medium stays. The re-run of medium matches the 28 Dec figures (8.1 s, $0.0176, 4.0 facts). Small sample: a direction, not proof.
